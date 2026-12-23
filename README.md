@@ -169,11 +169,11 @@ input.canvasColor = 'black';                            % Panorama canvas color 
 input.blackRange = 0;                                   % Minimum dark pixel value to crop panaroma
 input.whiteRange = 250;                                 % Minimum bright pixel value to crop panaroma
 input.showKeypointsPlot = 0;                            % Display keypoints plot (parfor suppresses this flag, so no use)
-input.displayPanoramas = false;                          % Display panoramas in figure
-input.showPanoramaImgsNums = true;                     % Display the panorama images with numbers after tranform 0 or 1
-input.showCropBoundingBox = true;                      % Display cropping bounding box 0 | 1
+input.displayPanoramas = true;                          % Display panoramas in figure
+input.showPanoramaImgsNums = false;                     % Display the panorama images with numbers after tranform 0 or 1
+input.showCropBoundingBox = false;                      % Display cropping bounding box 0 | 1
 input.cropPanorama = false;                             % Crop panorama image 0 | 1
-input.imageWrite = true;                               % Write panorama image to disk 0 | 1
+input.imageWrite = false;                               % Write panorama image to disk 0 | 1
 input.writeCommandWindowOutput = true;                  % Write command window output to a file 0 | 1
 ```
 
@@ -215,7 +215,7 @@ Below are some samples from the datasets. There are 150+ `panorama` or `image st
 
 ## Version history
 
-* Unreleased changes (after 3.1.3):
+* [AutoPanoStitch release 3.2.0](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch-MATLAB/releases/tag/3.2.0):
   * Bundle adjustment: rewritten as `bundleAdjustmentRKfFast` (rotation and focal length) and `bundleAdjustmentHFast` (planar homography). Both compute the residuals and Jacobians in vectorized form. New safeguards prevent the focal length from collapsing, which used to produce tiny or distorted panoramas.
   * Planar scenes: `input.AutoPlanar` detects a camera moving over a flat scene and switches to the planar model.
   * Image matching: `imageMatching` now also finds the individual panoramas. It keeps a weak image pair when that pair closes a loop, e.g. in a 360-degree panorama.
@@ -223,7 +223,7 @@ Below are some samples from the datasets. There are 150+ `panorama` or `image st
   * Annotations: image outlines continue correctly across the cut of a 360-degree panorama. Line width and font size scale with the image size.
   * Straightening: vertical panoramas (camera tilting up and down) are now straightened as well.
   * Image loading: added `input.imageAutoOrientation` to turn the EXIF-based rotation on or off. Resizing now keeps the aspect ratio of every image.
-  * Defaults: `input.maxIter` is now 1000 and `input.MaxMatches` is 500. Panoramas are written to `input.imageSaveFolder` and are not displayed in figures; change `input.imageWrite` and `input.displayPanoramas` if you prefer otherwise.
+  * Defaults: `input.maxIter` is now 1000 and `input.MaxMatches` is 500.
   * Fixed `matchFeaturesScratch` failing with the `'Exhaustive'` method on non-binary features such as SIFT.
   * The Optimization Toolbox is no longer required.
   * Code quality: functions validate their inputs with `arguments` blocks and have MATLAB-style help, e.g. `help matchFeaturesScratch`.
