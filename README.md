@@ -215,7 +215,8 @@ Below are some samples from the datasets. There are 150+ `panorama` or `image st
 
 ## Version history
 
-* [AutoPanoStitch release 3.2.1](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch-MATLAB/releases/tag/3.2.1): Documentation only, no code changes. Updated the MATLAB File Exchange title and link, and corrected the list of feature detectors, and noted the MATLAB release used for testing.
+* [AutoPanoStitch release 3.2.2](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch-MATLAB/releases/tag/3.2.2): Changed the thumbnail image on the MATLAB File Exchange page. No code changes.
+* [AutoPanoStitch release 3.2.1](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch-MATLAB/releases/tag/3.2.1): Documentation only, no code changes. Updated the MATLAB File Exchange title and link, corrected the list of feature detectors, and noted the MATLAB release used for testing.
 * [AutoPanoStitch release 3.2.0](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch-MATLAB/releases/tag/3.2.0):
   * Bundle adjustment: rewritten as `bundleAdjustmentRKfFast` (rotation and focal length) and `bundleAdjustmentHFast` (planar homography). Both compute the residuals and Jacobians in vectorized form. New safeguards prevent the focal length from collapsing, which used to produce tiny or distorted panoramas.
   * Planar scenes: `input.AutoPlanar` detects a camera moving over a flat scene and switches to the planar model.
