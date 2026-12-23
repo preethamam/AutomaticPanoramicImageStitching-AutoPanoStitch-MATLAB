@@ -55,7 +55,7 @@ end
 % Read images
 imgFolder = fullfile(imgSetVector(myImg).folder, imgSetVector(myImg).name);
 imds = imageDatastore(imgFolder);
-imds.ReadFcn = @imreadAutoRotate;
+imds.ReadFcn = @(filename) imreadAutoRotate(filename, input);
 imagesOriginal = readall(imds);
 
 % Check if grayscale
@@ -101,7 +101,7 @@ end
 end
 
 function out = convertToRGB(img)
-    % CONVERTTORG Convert single-channel image to 3-channel RGB.
+    % CONVERTTORGB Convert single-channel image to 3-channel RGB.
     %   out = convertToRGB(img) ensures the output is HxWx3 by replicating a
     %   grayscale input across three channels. If `img` already has three
     %   channels, it is returned unchanged.
@@ -124,10 +124,10 @@ function out = convertToRGB(img)
 
 end
 
-function img = imreadAutoRotate(filename)
+function img = imreadAutoRotate(filename, input)
     % IMREADAUTOROTATE Read an image file and correct its orientation using EXIF data.
     %
-    %   IMG = IMREADAUTOROTATE(FILENAME) reads the image at the path FILENAME,
+    %   IMG = IMREADAUTOROTATE(FILENAME, INPUT) reads the image at the path FILENAME,
     %   inspects available EXIF orientation metadata (if present), and returns
     %   IMG rotated and/or flipped so that it appears in the standard upright
     %   orientation. The function preserves image class (e.g., uint8, uint16)
@@ -135,12 +135,15 @@ function img = imreadAutoRotate(filename)
     %
     %   Syntax
     %   ------
-    %   img = imreadAutoRotate(filename)
+    %   img = imreadAutoRotate(filename, input)
     %
     %   Inputs
     %   ------
     %   filename  - string or character vector specifying the path to the image
     %               file. Can be an absolute or relative path.
+    %   input     - struct with field imageAutoOrientation (logical): true
+    %               applies the EXIF orientation, false returns the image
+    %               as stored.
     %
     %   Outputs
     %   -------
@@ -173,48 +176,57 @@ function img = imreadAutoRotate(filename)
     %
     %   Examples
     %   --------
-    %   img = imreadAutoRotate('photo.jpg');      % read and auto-rotate a JPEG
-    %   img = imreadAutoRotate('C:\img\scan.tif');% read a TIFF and correct orient
+    %   img = imreadAutoRotate('photo.jpg', input);      % read and auto-rotate a JPEG
+    %   img = imreadAutoRotate('C:\img\scan.tif', input);% read a TIFF and correct orient
     %
     %   See also
     %   --------
     %   imread, imfinfo, rot90, fliplr, flipud
 
+    arguments
+        filename {mustBeTextScalar}
+        input (1, 1) struct
+    end
+
     % Image reading with EXIF orientation handling
     img = imread(filename);
+    
+    if input.imageAutoOrientation   
+        try
+            % Suppress all warnings during EXIF parsing
+            warnState = warning('off', 'all');
+            cleanupObj = onCleanup(@() warning(warnState));
 
-    try
-        % Suppress all warnings during EXIF parsing
-        warnState = warning('off', 'all');
-        cleanupObj = onCleanup(@() warning(warnState));
+            info = imfinfo(filename);
 
-        info = imfinfo(filename);
+            if isfield(info, 'Orientation')
 
-        if isfield(info, 'Orientation')
+                switch info.Orientation
+                    case 1
+                        % Normal - no rotation needed
+                    case 2
+                        img = flip(img, 2); % Horizontal flip
+                    case 3
+                        img = rot90(img, 2); % 180°
+                    case 4
+                        img = flip(img, 1); % Vertical flip
+                    case 5
+                        img = rot90(flip(img, 2), -1);
+                    case 6
+                        img = rot90(img, -1); % 90° CW (common for portrait)
+                    case 7
+                        img = rot90(flip(img, 2), 1);
+                    case 8
+                        img = rot90(img, 1); % 90° CCW
+                end
 
-            switch info.Orientation
-                case 1
-                    % Normal - no rotation needed
-                case 2
-                    img = flip(img, 2); % Horizontal flip
-                case 3
-                    img = rot90(img, 2); % 180°
-                case 4
-                    img = flip(img, 1); % Vertical flip
-                case 5
-                    img = rot90(flip(img, 2), -1);
-                case 6
-                    img = rot90(img, -1); % 90° CW (common for portrait)
-                case 7
-                    img = rot90(flip(img, 2), 1);
-                case 8
-                    img = rot90(img, 1); % 90° CCW
             end
 
+        catch
+            % No EXIF or couldn't read - keep as-is
         end
-
-    catch
-        % No EXIF or couldn't read - keep as-is
+    else
+        % If auto-orientation is disabled, do nothing
     end
 
 end

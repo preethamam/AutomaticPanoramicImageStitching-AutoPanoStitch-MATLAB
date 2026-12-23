@@ -108,12 +108,20 @@ function panoStore = displayPanorama(input, finalPanoramaTforms, ...
             'pyrSigma', input.MBBsigma, ...
             'showPanoramaImgsNums', input.showPanoramaImgsNums, ...
             'showCropBoundingBox', input.showCropBoundingBox, ...
-            'useMATLABImwarp', input.useMATLABImwarp);
+            'useMATLABImwarp', input.useMATLABImwarp, ...
+            'planarView', input.planarView, ...
+            'planarWideAction', input.planarWideAction);
+
+        % Planar canvas height: keep the full panorama or use the default crop
+        if input.fullPlanarPanorama
+            opts.planarVertStretch = Inf;
+        end
 
         % Render all projections panorama
         for jj = 1:numel(input.panorama2DisplaynSave)
             projection = input.panorama2DisplaynSave(jj);
-            [panorama, annoRGB] = renderPanorama(input, images, imageSizes, cameras, projection, refIdx, opts);
+            % The projection can change: planar becomes cylindrical at 180 deg or more
+            [panorama, annoRGB, projection] = renderPanorama(input, images, imageSizes, cameras, projection, refIdx, opts);
 
             if isempty(panorama)
                 warning('displayPanorama:Skipped', ...
@@ -139,35 +147,35 @@ function panoStore = displayPanorama(input, finalPanoramaTforms, ...
 
         if input.displayPanoramas
             % Full planar panorama
-            if isfield(panoStore, "planar")
+            if isfield(panoStore, "planar") && ~isempty(panoStore(ii).planar)
                 figure('Name', 'Planar panorama');
                 imshow(panoStore(ii).planar{1})
             end
 
             % ---------------------------------------------------------------
             % Full cylindrical panorama
-            if isfield(panoStore, "cylindrical")
+            if isfield(panoStore, "cylindrical") && ~isempty(panoStore(ii).cylindrical)
                 figure('Name', 'Cyllindrical panorama');
                 imshow(panoStore(ii).cylindrical{1})
             end
 
             % ---------------------------------------------------------------
             % Full Spherical panorama
-            if isfield(panoStore, "spherical")
+            if isfield(panoStore, "spherical") && ~isempty(panoStore(ii).spherical)
                 figure('Name', 'Spherical panorama');
                 imshow(panoStore(ii).spherical{1})
             end
 
             % ---------------------------------------------------------------
             % Full equirectangular panorama
-            if isfield(panoStore, "equirectangular")
+            if isfield(panoStore, "equirectangular") && ~isempty(panoStore(ii).equirectangular)
                 figure('Name', 'Equirectangular panorama');
                 imshow(panoStore(ii).equirectangular{1})
             end
 
             % ---------------------------------------------------------------
             % Full stereographic panorama
-            if isfield(panoStore, "stereographic")
+            if isfield(panoStore, "stereographic") && ~isempty(panoStore(ii).stereographic)
                 figure('Name', 'Stereographic panorama');
                 imshow(panoStore(ii).stereographic{1})
             end

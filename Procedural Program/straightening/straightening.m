@@ -22,6 +22,10 @@ function straightenedTforms = straightening(input, ccbundlerTforms)
     %     direction, then build an orthonormal world basis whose Y is up.
     %     The transpose of this basis is the global rotation applied to all
     %     cameras in that component.
+    %   - Vertical sweeps (X-axes nearly constant, Y-axes fanned out) have no
+    %     well-defined least-variation direction. For these, "up" comes from
+    %     the mean Y-axis made orthogonal to the mean X-axis, which levels the
+    %     average roll and centers the pitch.
     %
     %   Notes
     %   - If the component is degenerate (e.g., averaged Z-axis is parallel to
@@ -78,7 +82,7 @@ function straightenedTforms = straightening(input, ccbundlerTforms)
         cams = ccbundlerTforms{cc};
 
          % Check if the panorama has translation
-        if cams(1).noRotation == 1 || input.forcePlanarScan || ~input.straightenPanoramas
+        if cams(1).isPlanar || ~input.straightenPanoramas
             % Store straightened cameras/images
             straightenedTforms{cc} = cams;
             continue, 
@@ -105,6 +109,27 @@ function straightenedTforms = straightening(input, ccbundlerTforms)
 
         % Average Z (world)
         Zsum = sum(cell2mat(arrayfun(@(c) c.R(3, :)', cams, 'UniformOutput', false)), 2);
+
+        % Vertical sweep: the cameras pitch about their shared X-axis, so the
+        % X-axes barely vary while the Y-axes fan out. The SVD "up" is then set
+        % by noise, so build the frame from the mean X- and Y-axes instead. A
+        % yaw sweep always spreads X at least as much as Y, so horizontal
+        % panoramas never enter this branch.
+        sX = svd(C);
+        sY = svd(Yaxes * Yaxes.');
+        meanX = mean(X, 2);
+        sweepType = 'horizontal'; % log label; also covers grids and full loops
+
+        if sX(2) < 0.1 * sY(2) && norm(mean(Yaxes, 2)) > 0.1 && norm(meanX) > 0.1
+            meanX = meanX / norm(meanX);
+            upSweep = avgY - dot(avgY, meanX) * meanX;
+
+            if norm(upSweep) > 0.1
+                up = upSweep / norm(upSweep);
+                Zsum = cross(meanX, up); % gives xhat = meanX below
+                sweepType = 'vertical';
+            end
+        end
 
         % Build an orthonormal frame with Y = up
         xhat = cross(up, Zsum);
@@ -152,19 +177,19 @@ function straightenedTforms = straightening(input, ccbundlerTforms)
         % Decision logic based primarily on up-angle
         if upAngleDeg > input.straighteningUpangleT(1) && upAngleDeg < input.straighteningUpangleT(3)
             % Computed "up" is nearly horizontal - intentional vertical/horizontal pano
-            fprintf('Connected Component %d: Skipping straightening vertical/horizontal (rotation=%.1f°, up-angle=%.1f°)\n', cc, thetaDeg, upAngleDeg);
+            fprintf('Connected Component %d: Skipping %s panorama straightening (rotation=%.1f°, up-angle=%.1f°)\n', cc, sweepType, thetaDeg, upAngleDeg);
             straightenedTforms{cc} = cams;
             continue;
         elseif upAngleDeg > input.straighteningUpangleT(2) && thetaDeg > input.straighteningThetaT
             % Both metrics suggest extreme distortion
-            fprintf('Connected Component %d: Skipping straightening extreme distortion (rotation=%.1f°, up-angle=%.1f°)\n', cc, thetaDeg, upAngleDeg);
+            fprintf('Connected Component %d: Skipping %s panorama straightening, extreme distortion (rotation=%.1f°, up-angle=%.1f°)\n', cc, sweepType, thetaDeg, upAngleDeg);
             straightenedTforms{cc} = cams;
             continue;
         end
         
         % Print Applying straightening prompt
-        fprintf('Connected Component %d: Applying straightening (rotation=%.1f°, up-angle=%.1f°)\n', ...
-            cc, thetaDeg, upAngleDeg);
+        fprintf('Connected Component %d: Applying %s panorama straightening (rotation=%.1f°, up-angle=%.1f°)\n', ...
+            cc, sweepType, thetaDeg, upAngleDeg);
 
         % Apply the *same* world-frame change to every camera
         for k = 1:numel(cams)

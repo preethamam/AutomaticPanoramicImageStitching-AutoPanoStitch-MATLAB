@@ -1,6 +1,6 @@
 function gains = gainCompensationH(Iw, Ww, opts)
     %GAINCOMPENSATIONH Robust gain compensation from warped images.
-    %   gains = gainCompensationWarped(Iw, Ww, opts)
+    %   gains = gainCompensationH(Iw, Ww, opts)
     %   Iw/Ww: 1xN cell, each image HxWx3, weight HxW (same canvas).
     %   Returns N x 3 gains in [0.25, 4].
     %
@@ -18,6 +18,12 @@ function gains = gainCompensationH(Iw, Ww, opts)
     %
     %   Outputs:
     %   - gains: N-by-3 single matrix of per-image RGB gains clamped to [0.25, 4].
+
+    arguments
+        Iw cell
+        Ww cell
+        opts (1, 1) struct
+    end
 
     N = numel(Iw);
     gains = ones(N, 3, 'single');
@@ -240,6 +246,14 @@ function opts = autoTiler(opts, useGPU, N, Hds, Wds)
     %   Outputs:
     %   - opts: the same options struct with `opts.tileSize` set to [tileH tileW]
     %           if it was previously empty.
+
+    arguments
+        opts (1, 1) struct
+        useGPU (1, 1) logical
+        N (1, 1) double {mustBeInteger, mustBePositive}
+        Hds (1, 1) double {mustBeInteger, mustBePositive}
+        Wds (1, 1) double {mustBeInteger, mustBePositive}
+    end
 
     if isempty(opts.tileSize)
         % Get available memory

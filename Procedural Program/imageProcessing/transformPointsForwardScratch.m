@@ -1,5 +1,5 @@
 function [x_out, y_out] = transformPointsForwardScratch(tform, x, y)
-% TRANSFORMPOINTSFORWARD  Forward-map 2-D points through a 3×3 transform.
+% TRANSFORMPOINTSFORWARDSCRATCH  Forward-map 2-D points through a 3×3 transform.
 %
 %   [x_out, y_out] = transformPointsForwardScratch(tform, x, y)
 %
@@ -27,7 +27,7 @@ function [x_out, y_out] = transformPointsForwardScratch(tform, x, y)
 % See also: transformPointsInverse, projective2d
 
     arguments
-        tform
+        tform {mustBeA(tform, {'numeric', 'struct', 'cell'})}
         x {mustBeNumeric}
         y {mustBeNumeric}
     end

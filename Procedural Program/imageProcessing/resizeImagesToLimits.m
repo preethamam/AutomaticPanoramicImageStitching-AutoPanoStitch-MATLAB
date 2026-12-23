@@ -7,24 +7,36 @@ function imageFilesResized = resizeImagesToLimits(imageFiles, heightLimit, width
     %   - Otherwise, returns input unmodified.
     %
     %   Modes:
-    %     'fit'      : Stage-1 fit within [Hlim,Wlim]; if sizes differ, Stage-2
-    %                  upscales smaller ones to the largest Stage-1 size (no padding).
+    %     'fit'      : Isotropic fit within [Hlim,Wlim]. Images keep their own
+    %                  (possibly different) sizes and aspect ratios. They are
+    %                  NOT stretched to a common size: an anisotropic,
+    %                  per-image stretch makes pixels non-square and breaks the
+    %                  rotation + focal camera model (K = [f 0 cx; 0 f cy]),
+    %                  which shows up as ghosting / smeared seams.
     %     'pad'      : Fit within, then pad to exactly [Hlim,Wlim].
     %     'fillcrop' : Cover [Hlim,Wlim], then center-crop to exactly [Hlim,Wlim].
     %
     %   Uses parfor internally for speed.
+    %
+    % Inputs
+    %   imageFiles  - nonempty cell array of images (HxW or HxWxC)
+    %   heightLimit - maximum image height in pixels
+    %   widthLimit  - maximum image width in pixels
+    %   mode        - (optional) 'fit' (default) | 'pad' | 'fillcrop'
+    %
+    % Outputs
+    %   imageFilesResized - cell array of resized images, same size as imageFiles
 
-    % -------- Input validation --------
-    if nargin < 4 || isempty(mode), mode = 'fit'; end
+    arguments
+        imageFiles cell {mustBeNonempty}
+        heightLimit (1, 1) {mustBeNumeric, mustBePositive}
+        widthLimit (1, 1) {mustBeNumeric, mustBePositive}
+        mode char = 'fit'
+    end
+
+    % -------- Resolve mode (empty = default, partial names allowed) --------
+    if isempty(mode), mode = 'fit'; end
     mode = validatestring(mode, {'fit', 'pad', 'fillcrop'}, mfilename, 'mode', 4);
-
-    if ~iscell(imageFiles) || isempty(imageFiles)
-        error('imageFiles must be a nonempty cell array of images.');
-    end
-
-    if ~isscalar(heightLimit) || ~isscalar(widthLimit) || heightLimit <= 0 || widthLimit <= 0
-        error('heightLimit and widthLimit must be positive scalars.');
-    end
 
     % -------- Early exit if nothing exceeds limits --------
     initialSizes = cellfun(@size, imageFiles, 'UniformOutput', false);
@@ -38,18 +50,18 @@ function imageFilesResized = resizeImagesToLimits(imageFiles, heightLimit, width
             imageFilesResized = imageFiles; % all same size, nothing to do
             return;
         end
-        % Different sizes within limits - fall through to normalize
+        % Different sizes within limits: 'fit' returns them unchanged,
+        % 'pad' / 'fillcrop' bring them to [heightLimit, widthLimit]
     end
 
     % -------- Stage 1: fit/pad/fillcrop --------
     n = numel(imageFiles);
     stage1 = cell(size(imageFiles));
-    sizes1 = zeros(n, 2); % [H,W]
 
     parfor k = 1:n
         J = [];
         I = imageFiles{k};
-        if isempty(I), stage1{k} = I; sizes1(k, :) = [0 0]; continue; end
+        if isempty(I), stage1{k} = I; continue; end
         [h, w, ~] = size(I);
 
         switch mode
@@ -74,36 +86,12 @@ function imageFilesResized = resizeImagesToLimits(imageFiles, heightLimit, width
         end
 
         stage1{k} = J;
-        sizes1(k, :) = [size(J, 1), size(J, 2)];
     end
 
-    % -------- Stage 2 logic --------
-    if strcmp(mode, 'pad') || strcmp(mode, 'fillcrop')
-        % All identical already
-        imageFilesResized = stage1;
-        return;
-    end
-
-    % mode == 'fit'
-    uniqueSizes = unique(sizes1, 'rows');
-
-    if size(uniqueSizes, 1) == 1
-        imageFilesResized = stage1; % already identical
-        return;
-    end
-
-    % Determine largest Stage-1 size
-    Hmax = max(sizes1(:, 1));
-    Wmax = max(sizes1(:, 2));
-
-    % Upscale smaller ones (anisotropic to match largest Stage-1 size)
-    imageFilesResized = cell(size(imageFiles));
-
-    parfor k = 1:n
-        J = stage1{k};
-        if isempty(J), imageFilesResized{k} = J; continue; end
-        imageFilesResized{k} = imresize(J, [Hmax, Wmax], 'bicubic');
-    end
+    % 'pad' / 'fillcrop' are identical in size already. 'fit' keeps the
+    % isotropic Stage-1 sizes: the downstream pipeline (per-image imageSizes,
+    % cx/cy and warps) supports mixed sizes.
+    imageFilesResized = stage1;
 
 end
 

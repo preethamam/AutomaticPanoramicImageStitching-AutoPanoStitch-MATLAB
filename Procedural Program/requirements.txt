@@ -8,36 +8,40 @@ Overall/global required MATLAB products/toolboxes:
    3) MATLAB
       Version       : 25.2
       ProductNumber : 
-   4) Optimization Toolbox
-      Version       : 25.2
-      ProductNumber : 
-   5) Parallel Computing Toolbox
+   4) Parallel Computing Toolbox
       Version       : 25.2
       ProductNumber : P
-   6) Statistics and Machine Learning Toolbox
+   5) Statistics and Machine Learning Toolbox
       Version       : 25.2
       ProductNumber : 
 
 Toolbox usage summary:
-  - Computer Vision Toolbox : used in 5 file(s)
+  - Computer Vision Toolbox : used in 8 file(s)
+        • main.m
         • featureMatchingPairwise.m
         • getFeaturePoints.m
         • estimateTransformationMLESAC.m
         • imageMatching.m
+        • loadImages.m
+        • displayPanorama.m
         • renderPanorama.m
-  - Image Processing Toolbox : used in 5 file(s)
+  - Image Processing Toolbox : used in 9 file(s)
+        • main.m
         • multiBandBlending.m
         • imageMatching.m
+        • cropNsavePanorama.m
+        • loadImages.m
         • panoramaCropper.m
         • resizeImagesToLimits.m
+        • displayPanorama.m
         • renderPanorama.m
-  - MATLAB : used in 30 file(s)
+  - MATLAB : used in 29 file(s)
         • inputs.m
         • main.m
         • linearBlending.m
         • multiBandBlending.m
-        • bundleAdjustmentH.m
-        • bundleAdjustmentRKf.m
+        • bundleAdjustmentHFast.m
+        • bundleAdjustmentRKfFast.m
         • initializeCameraMatrices.m
         • recognizePanoramas.m
         • featureMatchingGlobal.m
@@ -49,10 +53,10 @@ Toolbox usage summary:
         • estimateTransformationMLESAC.m
         • estimateTransformationRANSAC.m
         • imageMatching.m
-        • imageMatchingPanoramaConComps.m
         • cropNsavePanorama.m
         • imageWarp.m
         • imref2dScratch.m
+        • loadImages.m
         • outputLimitsScratch.m
         • panoramaCropper.m
         • resizeImagesToLimits.m
@@ -60,30 +64,32 @@ Toolbox usage summary:
         • displayPanorama.m
         • renderPanorama.m
         • straightening.m
-        • loadImages.m
         • reportGPUMemory.m
-  - Optimization Toolbox : used in 1 file(s)
-        • bundleAdjustmentH.m
-  - Parallel Computing Toolbox : used in 17 file(s)
+  - Parallel Computing Toolbox : used in 18 file(s)
         • main.m
         • linearBlending.m
         • multiBandBlending.m
-        • bundleAdjustmentRKf.m
+        • bundleAdjustmentRKfFast.m
         • initializeCameraMatrices.m
+        • recognizePanoramas.m
         • featureMatchingPairwise.m
         • matchFeaturesScratch.m
         • gainCompensationH.m
         • gainCompensationRKf.m
         • imageMatching.m
-        • imageMatchingPanoramaConComps.m
         • imageWarp.m
+        • loadImages.m
         • resizeImagesToLimits.m
+        • displayPanorama.m
         • renderPanorama.m
         • straightening.m
-        • loadImages.m
         • reportGPUMemory.m
-  - Statistics and Machine Learning Toolbox : used in 2 file(s)
+  - Statistics and Machine Learning Toolbox : used in 6 file(s)
+        • main.m
+        • bundleAdjustmentRKfFast.m
         • initializeCameraMatrices.m
+        • recognizePanoramas.m
+        • featureMatchingPairwise.m
         • matchFeaturesScratch.m
 
 Per-file required MATLAB products/toolboxes:
@@ -97,9 +103,18 @@ Per-file required MATLAB products/toolboxes:
      1) MATLAB
         Version       : 25.2
         ProductNumber : 
-     2) Parallel Computing Toolbox
+     2) Image Processing Toolbox
+        Version       : 25.2
+        ProductNumber : 
+     3) Statistics and Machine Learning Toolbox
+        Version       : 25.2
+        ProductNumber : 
+     4) Parallel Computing Toolbox
         Version       : 25.2
         ProductNumber : P
+     5) Computer Vision Toolbox
+        Version       : 25.2
+        ProductNumber : `
 
   linearBlending.m
      1) MATLAB
@@ -120,19 +135,19 @@ Per-file required MATLAB products/toolboxes:
         Version       : 25.2
         ProductNumber : P
 
-  bundleAdjustmentH.m
+  bundleAdjustmentHFast.m
      1) MATLAB
         Version       : 25.2
         ProductNumber : 
-     2) Optimization Toolbox
-        Version       : 25.2
-        ProductNumber : 
 
-  bundleAdjustmentRKf.m
+  bundleAdjustmentRKfFast.m
      1) MATLAB
         Version       : 25.2
         ProductNumber : 
-     2) Parallel Computing Toolbox
+     2) Statistics and Machine Learning Toolbox
+        Version       : 25.2
+        ProductNumber : 
+     3) Parallel Computing Toolbox
         Version       : 25.2
         ProductNumber : P
 
@@ -151,6 +166,12 @@ Per-file required MATLAB products/toolboxes:
      1) MATLAB
         Version       : 25.2
         ProductNumber : 
+     2) Statistics and Machine Learning Toolbox
+        Version       : 25.2
+        ProductNumber : 
+     3) Parallel Computing Toolbox
+        Version       : 25.2
+        ProductNumber : P
 
   featureMatchingGlobal.m
      1) MATLAB
@@ -161,10 +182,13 @@ Per-file required MATLAB products/toolboxes:
      1) MATLAB
         Version       : 25.2
         ProductNumber : 
-     2) Parallel Computing Toolbox
+     2) Statistics and Machine Learning Toolbox
+        Version       : 25.2
+        ProductNumber : 
+     3) Parallel Computing Toolbox
         Version       : 25.2
         ProductNumber : P
-     3) Computer Vision Toolbox
+     4) Computer Vision Toolbox
         Version       : 25.2
         ProductNumber : `
 
@@ -230,18 +254,13 @@ Per-file required MATLAB products/toolboxes:
         Version       : 25.2
         ProductNumber : `
 
-  imageMatchingPanoramaConComps.m
-     1) MATLAB
-        Version       : 25.2
-        ProductNumber : 
-     2) Parallel Computing Toolbox
-        Version       : 25.2
-        ProductNumber : P
-
   cropNsavePanorama.m
      1) MATLAB
         Version       : 25.2
         ProductNumber : 
+     2) Image Processing Toolbox
+        Version       : 25.2
+        ProductNumber : 
 
   imageWarp.m
      1) MATLAB
@@ -255,6 +274,20 @@ Per-file required MATLAB products/toolboxes:
      1) MATLAB
         Version       : 25.2
         ProductNumber : 
+
+  loadImages.m
+     1) MATLAB
+        Version       : 25.2
+        ProductNumber : 
+     2) Image Processing Toolbox
+        Version       : 25.2
+        ProductNumber : 
+     3) Parallel Computing Toolbox
+        Version       : 25.2
+        ProductNumber : P
+     4) Computer Vision Toolbox
+        Version       : 25.2
+        ProductNumber : `
 
   outputLimitsScratch.m
      1) MATLAB
@@ -289,6 +322,15 @@ Per-file required MATLAB products/toolboxes:
      1) MATLAB
         Version       : 25.2
         ProductNumber : 
+     2) Image Processing Toolbox
+        Version       : 25.2
+        ProductNumber : 
+     3) Parallel Computing Toolbox
+        Version       : 25.2
+        ProductNumber : P
+     4) Computer Vision Toolbox
+        Version       : 25.2
+        ProductNumber : `
 
   renderPanorama.m
      1) MATLAB
@@ -312,14 +354,6 @@ Per-file required MATLAB products/toolboxes:
         Version       : 25.2
         ProductNumber : P
 
-  loadImages.m
-     1) MATLAB
-        Version       : 25.2
-        ProductNumber : 
-     2) Parallel Computing Toolbox
-        Version       : 25.2
-        ProductNumber : P
-
   reportGPUMemory.m
      1) MATLAB
         Version       : 25.2
@@ -333,8 +367,8 @@ Files analyzed:
   - main.m
   - linearBlending.m
   - multiBandBlending.m
-  - bundleAdjustmentH.m
-  - bundleAdjustmentRKf.m
+  - bundleAdjustmentHFast.m
+  - bundleAdjustmentRKfFast.m
   - initializeCameraMatrices.m
   - recognizePanoramas.m
   - featureMatchingGlobal.m
@@ -346,10 +380,10 @@ Files analyzed:
   - estimateTransformationMLESAC.m
   - estimateTransformationRANSAC.m
   - imageMatching.m
-  - imageMatchingPanoramaConComps.m
   - cropNsavePanorama.m
   - imageWarp.m
   - imref2dScratch.m
+  - loadImages.m
   - outputLimitsScratch.m
   - panoramaCropper.m
   - resizeImagesToLimits.m
@@ -357,5 +391,4 @@ Files analyzed:
   - displayPanorama.m
   - renderPanorama.m
   - straightening.m
-  - loadImages.m
   - reportGPUMemory.m

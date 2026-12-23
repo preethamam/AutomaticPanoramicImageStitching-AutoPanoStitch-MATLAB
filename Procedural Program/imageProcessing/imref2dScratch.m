@@ -21,12 +21,12 @@ function R = imref2dScratch(imageSize, xWorldLimits, yWorldLimits)
 %
 %   Example:
 %       R = imref2dScratch([200 300], [-150 150], [-100 100]);
-%       [x,y] = R.intrinsicToWorld(1,1);
+%       [x,y] = R.IntrinsicToWorldFcn(1,1);
 
     arguments
         imageSize (1,:) {mustBeNumeric}
-        xWorldLimits (1,:) {mustBeNumeric}
-        yWorldLimits (1,:){mustBeNumeric}
+        xWorldLimits (1,:) {mustBeNumeric} = zeros(1, 0)
+        yWorldLimits (1,:) {mustBeNumeric} = zeros(1, 0)
     end
 
     narginchk(1, 3);

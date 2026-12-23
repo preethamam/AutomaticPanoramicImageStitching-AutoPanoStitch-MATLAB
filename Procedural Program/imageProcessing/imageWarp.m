@@ -4,7 +4,7 @@ function warped = imageWarp(image, tform, outputView, options)
     % Inputs
     %   image       - HxWxC numeric array. Can be on CPU or a `gpuArray`.
     %   tform       - 3x3 numeric homography matrix (projective transform).
-    %   outputView  - `imref2d` object defining the output image limits and
+    %   outputView  - `imref2d` object (or imref2dScratch struct) defining the output image limits and
     %                 pixel extents.
     %   options     - (optional) struct with fields:
     %                   * `method`     : 'nearest' | 'bilinear' | 'bicubic'
@@ -19,7 +19,7 @@ function warped = imageWarp(image, tform, outputView, options)
     arguments
         image {mustBeNumeric}
         tform double
-        outputView 
+        outputView (1, 1) {mustBeA(outputView, {'imref2d', 'struct'})}
         options struct = struct()
     end
 

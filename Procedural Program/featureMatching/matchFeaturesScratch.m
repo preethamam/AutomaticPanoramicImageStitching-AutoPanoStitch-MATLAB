@@ -1,5 +1,5 @@
 function [matches, matchMetric] = matchFeaturesScratch(F1, F2, varargin)
-    %MATCHFEATUREESSCRATCH Fast, from-scratch feature matching (binary & float).
+    %MATCHFEATURESSCRATCH Fast, from-scratch feature matching (binary & float).
     %
     %   [matches, matchMetric] = matchFeaturesScratch(F1, F2, ...
     %       'Method',          'Exhaustive'|'Approximate', ...
@@ -9,6 +9,7 @@ function [matches, matchMetric] = matchFeaturesScratch(F1, F2, varargin)
     %       'ApproxNumTables', nTables, ...           % binary only (LSH)
     %       'ApproxBitsPerKey', bitsPerKey, ...       % binary only (LSH)
     %       'ApproxProbes', nProbes, ...              % binary only (LSH)
+    %       'ApproxFloatNNMethod', nnMethod, ...      % non-binary only
     %       'ApproxKDBucketSize', bucketSize)         % non-binary KD-tree
     %
     % INPUT SHAPES:
@@ -37,15 +38,16 @@ function [matches, matchMetric] = matchFeaturesScratch(F1, F2, varargin)
     %       'ApproxNumTables'   : 6
     %       'ApproxBitsPerKey'  : 24
     %       'ApproxProbes'      : 4
-    %   Non-binary Approx params (KD-tree via knnsearch):
-    %       'ApproxKDTreeLeafSize' : 40
+    %   Non-binary Approx params:
+    %       'ApproxFloatNNMethod' : 'pca2nn' ('pca2nn' | 'kdtree' | 'subsetpdist2')
+    %       'ApproxKDBucketSize'  : 40 (used by 'kdtree' only)
     %
     % Author: Dr. Preetham Manjunatha
 
     % ARGUMENTS (validation for positional inputs only)
     arguments
-        F1
-        F2
+        F1 {mustBeA(F1, {'numeric', 'logical', 'binaryFeatures'})}
+        F2 {mustBeA(F2, {'numeric', 'logical', 'binaryFeatures'})}
     end
 
     arguments (Repeating)
@@ -250,8 +252,8 @@ function [isBinary, A, B, nBits, unpacked] = normalizeInputs(F1, F2)
     %   unpacked - logical flag indicating original inputs were unpacked bits
 
     arguments
-        F1
-        F2
+        F1 {mustBeA(F1, {'numeric', 'logical', 'binaryFeatures'})}
+        F2 {mustBeA(F2, {'numeric', 'logical', 'binaryFeatures'})}
     end
 
     unpacked = false;
@@ -339,6 +341,7 @@ function [idx1, idx2, d1, d2] = nearest2SSDExhaustive(A, B)
 
     % Compute distances in chunks to control memory
     N1 = size(A, 1);
+    N2 = size(B, 1);
     % D = size(A, 2); % not used
     block = max(1, floor(1e7 / max(N2, 1))); % heuristic
     idx2 = zeros(N1, 1, 'uint32'); d1 = inf(N1, 1); d2 = inf(N1, 1);

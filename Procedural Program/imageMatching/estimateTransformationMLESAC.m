@@ -101,7 +101,6 @@ end
 % MLESAC iterative algorithm
 function [isFound, bestModelParams, inliers, reachedMaxSkipTrials] = mlesac( ...
         allPoints, params, funcs, varargin)
-    % Input validation intentionally omitted here due to use of varargin.
     %MLESAC Robust model fitting via Maximum Likelihood Estimation SAmple Consensus.
     %
     % Syntax
@@ -118,6 +117,7 @@ function [isFound, bestModelParams, inliers, reachedMaxSkipTrials] = mlesac( ...
     %   params    - Struct with fields: sampleSize, maxDistance, confidence, maxNumTrials,
     %               optional maxSkipTrials, recomputeModelFromInliers.
     %   funcs     - Struct with handles: fitFunc, evalFunc, checkFunc.
+    %   varargin  - Extra arguments passed on to the function handles.
     %
     % Outputs
     %   isFound              - True if a valid model was found with sufficient inliers.
@@ -153,6 +153,16 @@ function [isFound, bestModelParams, inliers, reachedMaxSkipTrials] = mlesac( ...
     %   P. H. S. Torr and A. Zisserman, "MLESAC: A New Robust Estimator with
     %   Application to Estimating Image Geometry," Computer Vision and Image
     %   Understanding, 2000.
+
+    arguments
+        allPoints (:, :, :) {mustBeFloat}
+        params (1, 1) struct
+        funcs (1, 1) struct
+    end
+
+    arguments (Repeating)
+        varargin
+    end
 
     confidence = params.confidence;
     sampleSize = params.sampleSize;
@@ -257,7 +267,6 @@ end
 % MLESAC evaluation
 function [modelOut, distances, sumDistances] = evaluateModel(evalFunc, modelIn, ...
         allPoints, threshold, varargin)
-    % Input validation intentionally omitted here due to use of varargin.
     %EVALUATEMODEL Evaluate candidate model with truncated loss and optional selection.
     %
     % Syntax
@@ -273,11 +282,24 @@ function [modelOut, distances, sumDistances] = evaluateModel(evalFunc, modelIn, 
     %   modelIn    - Model or cell array of models to test.
     %   allPoints  - M-by-2-by-2 matched points array.
     %   threshold  - Scalar truncation threshold applied to residuals.
+    %   varargin   - Extra arguments passed on to evalFunc.
     %
     % Outputs
     %   modelOut      - Selected model (same type as elements of modelIn).
     %   distances     - M-by-1 vector of per-point (truncated) distances for the chosen model.
     %   sumDistances  - Scalar accumulated truncated loss over points.
+
+    arguments
+        evalFunc (1, 1) function_handle
+        modelIn {mustBeA(modelIn, {'numeric', 'cell'})}
+        allPoints (:, :, :) {mustBeFloat}
+        threshold (1, 1) {mustBeNumeric}
+    end
+
+    arguments (Repeating)
+        varargin
+    end
+
     dis = evalFunc(modelIn, allPoints, varargin{:});
     dis(dis > threshold) = threshold;
     accDis = sum(dis);
@@ -562,9 +584,8 @@ function distance = evaluateTransform2d(tform, points)
 end
 
 function distance = evaluateTranslation2d(tform, points)
-    % Function that evaluates translation in 2-D between two sets of matched
-    % points.
     %EVALUATETRANSLATION2D Compute residuals for a pure translation model.
+    %   Evaluates a 2-D translation between two sets of matched points.
     %
     % Syntax
     %   distance = evaluateTranslation2d(tform, points)

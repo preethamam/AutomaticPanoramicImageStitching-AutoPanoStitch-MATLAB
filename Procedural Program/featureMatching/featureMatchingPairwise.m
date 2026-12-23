@@ -96,8 +96,8 @@ function matches = getMatches(input, features1, features2)
 
     arguments
         input struct
-        features1  
-        features2
+        features1 {mustBeA(features1, {'numeric', 'logical', 'binaryFeatures'})}
+        features2 {mustBeA(features2, {'numeric', 'logical', 'binaryFeatures'})}
     end
 
     if input.useMATLABFeatureMatch == 1

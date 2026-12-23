@@ -80,6 +80,8 @@ function panoStore = cropNsavePanorama(input, panoStore, myImg, datasetName)
             panoProjs = fieldnames(panoStore);
 
             for jj = 1:numel(panoProjs)
+                % Components can have different projections
+                if isempty(panoStore(ii).(panoProjs{jj})), continue, end
                 tic;
 
                 if strcmp(panoProjs{jj}, "planar") && ~isempty(panoStore(ii).planar)

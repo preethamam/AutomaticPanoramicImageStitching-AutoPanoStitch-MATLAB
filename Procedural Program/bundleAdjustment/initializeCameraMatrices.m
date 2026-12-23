@@ -31,6 +31,8 @@ function cameras = initializeCameraMatrices(input, pairs, matches, imageSizes, i
     %   pairs          - M-by-2 array of image indices describing the adjacency
     %                    graph; each row [i j] denotes a relation between images i
     %                    and j for which a relative transform is provided.
+    %   matches        - NUMIMAGES-by-NUMIMAGES cell array of match indices per
+    %                    image pair.
     %   imageSizes     - NUMIMAGES-by-3 array of [height width] for each image.
     %   initialTforms  - Collection of pairwise transforms relating images in PAIRS.
     %                    Supported forms typically include:
@@ -43,6 +45,8 @@ function cameras = initializeCameraMatrices(input, pairs, matches, imageSizes, i
     %                    origin of the pose graph. The seed view is assigned
     %                    identity rotation and zero translation.
     %   numImages     - Total number of images/views in the panorama.
+    %   numMatches     - NUMIMAGES-by-NUMIMAGES matrix of match counts, used to
+    %                    build the maximum spanning tree.
     %
     % Output
     %   cameras        - NUMIMAGES-by-1 container of per-image camera parameters.
@@ -93,14 +97,14 @@ function cameras = initializeCameraMatrices(input, pairs, matches, imageSizes, i
         pairs (1, :) struct
         matches (:, :) cell
         imageSizes (:, 3) double {mustBeFinite}
-        initialTforms
+        initialTforms (:, :) cell
         seed (1, 1) double {mustBeInteger, mustBePositive, mustBeFinite}
         numImages (1, 1) double {mustBeInteger, mustBePositive, mustBeFinite}
         numMatches double
     end
 
     % You already have: pairs, imageSizes (N×2), numImages = N, and seed
-    [K, R, fUsed, H2seed, noRotation] = initializeKRf(input, pairs, matches, imageSizes, numImages, seed, initialTforms, numMatches);
+    [K, R, fUsed, H2seed] = initializeKRf(input, pairs, matches, imageSizes, numImages, seed, initialTforms, numMatches);
 
     if isscalar(fUsed)
         fVec = repmat(fUsed, numImages, 1);
@@ -108,16 +112,13 @@ function cameras = initializeCameraMatrices(input, pairs, matches, imageSizes, i
         fVec = fUsed(:);
     end
 
-    % replicate scalar flag per camera
-    noRotVec = repmat(logical(noRotation), numImages, 1);
-
     cameras = struct( ...
         'f', num2cell(fVec), ...
         'K', K(:), ...
         'R', R(:), ...
         'H2seed', H2seed(:), ... % per-camera chain homography
-        'noRotation', num2cell(noRotVec), ... % same flag in every camera
-        'initialized', num2cell(false(numImages, 1)));
+        'initialized', num2cell(false(numImages, 1)),...
+        'isPlanar', false);
 
     cameras = cameras'; % now 1×N instead of N×1
 
@@ -134,7 +135,7 @@ function cameras = initializeCameraMatrices(input, pairs, matches, imageSizes, i
 
 end
 
-function [K, R, fUsed, H2seed, noRotation] = initializeKRf(input, pairs, matches, imageSizes, ...
+function [K, R, fUsed, H2seed] = initializeKRf(input, pairs, matches, imageSizes, ...
         numImages, seed, initialTforms, numMatches)
     % INITIALIZEKRF Initialize intrinsics K, rotations R and focal(s) from H list.
     %   [K,R,fUsed] = initializeKRf(input, pairs, imageSizes, numImages, seed, initialTforms)
@@ -145,17 +146,21 @@ function [K, R, fUsed, H2seed, noRotation] = initializeKRf(input, pairs, matches
     %   pairs          : struct array with fields:
     %                    .i, .j               (image indices, i<j recommended)
     %                    .Ui (M×2), .Uj (M×2) matched pixel coords (x,y)
-    %   imageSizes     : N×2 [H W]
+    %   matches        : N×N cell array of match indices per image pair
+    %   imageSizes     : N×3 [H W C]
     %   numImages     : N
     %   seed           : chosen seed image index (gauge fix)
     %   initialTforms  : [] OR either:
     %                    - cell NxN with projective2d or 3×3 H mapping j->i
     %                    - struct array with fields .i, .j, .H (j->i)
+    %   numMatches     : N×N match counts (weights of the spanning tree)
     %
     % Outputs
     %   K      : 1×N cell, K{i} = [f 0 cx; 0 f cy; 0 0 1]
     %   R      : 1×N cell, absolute rotations (w2c) with R{seed}=I
     %   fUsed : scalar if estimated globally; otherwise N×1 vector of per-image fallback focals
+    %   H2seed : 1×N cell, homography from each image to the seed (identity
+    %            when input.AutoPlanar is false)
 
     arguments
         input (1, 1) struct
@@ -380,19 +385,10 @@ function [K, R, fUsed, H2seed, noRotation] = initializeKRf(input, pairs, matches
     end
 
     % ---------- (E) Check rotation consistency ----------
-    [noRotation, meanAE, medAE, maxAE] = rotationConsistency(input, pairs, imageSizes, R, fUsed);
-
-    fprintf('Init rotation consistency: mean=%.2f°, median=%.2f°, max=%.2f°, noRot=%i\n', ...
-        meanAE, medAE, maxAE, noRotation);
-
-    if noRotation
-        fprintf('Panorama classified as NON-rotational (planar / translating camera).\n');
-    else
-        fprintf('Panorama classified as rotational (approx. pure rotation about center).\n');
-    end
+    rotationConsistency(input, pairs, imageSizes, R, fUsed);   % diagnostics only
 
     % ---------- (F) Chain homographies to seed using getTforms pattern ----------
-    if noRotation || input.forcePlanarScan
+    if input.AutoPlanar
         % Chain homographies using clean pattern
         H2seed = chainedHomographies(tree, seed, initialTforms, N);
     else
@@ -521,9 +517,9 @@ function tforms = updateTforms(G, i, visited, tforms, Tforms, n)
 
 end
 
-function [noRotation, meanAE, medAE, maxAE] = rotationConsistency(input, pairs, imageSizes, R, fUsed)
+function [meanAE, medAE, maxAE] = rotationConsistency(input, pairs, imageSizes, R, fUsed)
     % ROTATIONCONSISTENCY Compute angular error statistics between relative rotations.
-    %   [noRotation, meanAE, medAE, maxAE] = rotationConsistency(input, pairs,
+    %   [meanAE, medAE, maxAE] = rotationConsistency(input, pairs,
     %       imageSizes, R, fUsed) computes per-pair angle errors comparing
     %   estimated rotations R to those implied by homographies in pairs.
     %
@@ -535,7 +531,6 @@ function [noRotation, meanAE, medAE, maxAE] = rotationConsistency(input, pairs, 
     %   fUsed      - scalar or vector of focal lengths used for relative rot calc
     %
     % Outputs
-    %   noRotation - logical scalar: true if content classified as non-rotational
     %   meanAE     - mean angular error (degrees)
     %   medAE      - median angular error (degrees)
     %   maxAE      - maximum angular error (degrees)
@@ -568,12 +563,10 @@ function [noRotation, meanAE, medAE, maxAE] = rotationConsistency(input, pairs, 
     meanAE = mean(angleErr) * 180 / pi;
     medAE = median(angleErr) * 180 / pi;
     maxAE = max(angleErr) * 180 / pi;
-
-    noRotation = medAE > 0.6 && maxAE > 100;
 end
 
 function [cx, cy] = ppCenter(W, H)
-    % PCCENTER Compute image principal-point center coordinates.
+    % PPCENTER Compute image principal-point center coordinates.
     %   [cx, cy] = ppCenter(W, H) returns the (cx,cy) image center coordinates
     %   used for centering homographies.
     %

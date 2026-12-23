@@ -42,11 +42,11 @@ function gains = gainCompensationRKf(images, cameras, mode, refIdx, opts, ...
         opts (1, 1) struct
         H (1, 1) {mustBeNumeric, mustBeFinite, mustBePositive}
         W (1, 1) {mustBeNumeric, mustBeFinite, mustBePositive}
-        u0
-        v0
-        th0
-        h0
-        ph0
+        u0 {mustBeNumeric, mustBeScalarOrEmpty}
+        v0 {mustBeNumeric, mustBeScalarOrEmpty}
+        th0 {mustBeNumeric, mustBeScalarOrEmpty}
+        h0 {mustBeNumeric, mustBeScalarOrEmpty}
+        ph0 {mustBeNumeric, mustBeScalarOrEmpty}
         srcW cell
     end
 
@@ -83,6 +83,7 @@ function gains = gainCompensationRKf(images, cameras, mode, refIdx, opts, ...
     gains = ones(N, 3, 'single');
 
     % -------- Defaults --------
+    if ~isfield(opts, 'Rref'), opts.Rref = cameras(refIdx).R; end % world->view (planar/stereographic)
     if ~isfield(opts, 'overlapStride'), opts.overlapStride = 5; end
     if ~isfield(opts, 'minOverlapSamples'), opts.minOverlapSamples = 50; end
     if ~isfield(opts, 'sigmaN'), opts.sigmaN = 10.0; end
@@ -274,11 +275,11 @@ function [Nijloc, sumCiloc, sumCjloc] = processOneTile(ty, tx, opts, mode, refId
         mode {mustBeTextScalar}
         refIdx (1, 1) {mustBeNumeric, mustBeFinite, mustBePositive}
         cameras struct
-        u0
-        v0
-        th0
-        h0
-        ph0
+        u0 {mustBeNumeric, mustBeScalarOrEmpty}
+        v0 {mustBeNumeric, mustBeScalarOrEmpty}
+        th0 {mustBeNumeric, mustBeScalarOrEmpty}
+        h0 {mustBeNumeric, mustBeScalarOrEmpty}
+        ph0 {mustBeNumeric, mustBeScalarOrEmpty}
         weights cell
         imgs cell
         tileH (1, 1) {mustBeNumeric, mustBeFinite, mustBePositive}
@@ -297,7 +298,7 @@ function [Nijloc, sumCiloc, sumCjloc] = processOneTile(ty, tx, opts, mode, refId
     [xpS, ypS] = meshgrid(xx, yy); % small tile grid (subsampled)
 
     % Build world directions for this tile (on chosen device)
-    [DWx, DWy, DWz] = panoDirsGridTile(xpS, ypS, mode, refIdx, cameras, ...
+    [DWx, DWy, DWz] = panoDirsGridTile(xpS, ypS, mode, opts.Rref, ...
         opts.fPan, u0, v0, th0, h0, ph0, opts.useGPU);
 
     DWs = cat(3, DWx, DWy, DWz);
@@ -367,10 +368,10 @@ function [Nijloc, sumCiloc, sumCjloc] = processOneTile(ty, tx, opts, mode, refId
 end
 
 function [dwx, dwy, dwz] = panoDirsGridTile(xps, yps, mode, ...
-        refIdx, cameras, fPan, u0, v0, ...
+        Rref, fPan, u0, v0, ...
         th0, h0, ph0, useGPU)
     % PANODIRSGRIDTILE Compute world direction vectors for a pano grid tile.
-    %   [dwx, dwy, dwz] = panoDirsGridTile(xps, yps, mode, refIdx, cameras,
+    %   [dwx, dwy, dwz] = panoDirsGridTile(xps, yps, mode, Rref,
     %       fPan, u0, v0, th0, h0, ph0, useGPU) returns per-pixel world direction
     %   vectors for the given projection mode, relative to a reference camera.
     %
@@ -380,8 +381,7 @@ function [dwx, dwy, dwz] = panoDirsGridTile(xps, yps, mode, ...
     %   Inputs:
     %   - xps, yps: matrices of subsampled panorama grid coordinates for the tile
     %   - mode:     projection mode string
-    %   - refIdx:   reference camera index
-    %   - cameras:  camera struct array
+    %   - Rref:     3x3 world->view rotation (planar/stereographic)
     %   - fPan:     focal/scale parameter for panorama projection
     %   - u0,v0:    planar/stereographic center offsets
     %   - th0,h0:   cylindrical parameters (theta base, height offset)
@@ -395,14 +395,13 @@ function [dwx, dwy, dwz] = panoDirsGridTile(xps, yps, mode, ...
         xps (:, :) {mustBeNumeric, mustBeFinite}
         yps (:, :) {mustBeNumeric, mustBeFinite}
         mode {mustBeTextScalar}
-        refIdx (1, 1) {mustBeNumeric, mustBeFinite, mustBePositive}
-        cameras struct
+        Rref (3, 3) {mustBeNumeric, mustBeFinite}
         fPan (1, 1) {mustBeNumeric, mustBeFinite, mustBePositive}
-        u0
-        v0
-        th0
-        h0
-        ph0
+        u0 {mustBeNumeric, mustBeScalarOrEmpty}
+        v0 {mustBeNumeric, mustBeScalarOrEmpty}
+        th0 {mustBeNumeric, mustBeScalarOrEmpty}
+        h0 {mustBeNumeric, mustBeScalarOrEmpty}
+        ph0 {mustBeNumeric, mustBeScalarOrEmpty}
         useGPU (1, 1) logical
     end
 
@@ -415,7 +414,7 @@ function [dwx, dwy, dwz] = panoDirsGridTile(xps, yps, mode, ...
             u = single(u0) + xps / single(fPan);
             v = single(v0) + yps / single(fPan);
             dxRef = u; dyRef = v; dzRef = ones(size(u), 'like', u);
-            Rref = single(cameras(refIdx).R);
+            Rref = single(Rref);
             Rt = Rref.';
             dwx = Rt(1, 1) * dxRef + Rt(1, 2) * dyRef + Rt(1, 3) * dzRef;
             dwy = Rt(2, 1) * dxRef + Rt(2, 2) * dyRef + Rt(2, 3) * dzRef;
@@ -436,7 +435,7 @@ function [dwx, dwy, dwz] = panoDirsGridTile(xps, yps, mode, ...
             dxRef = 2 * a ./ denom;
             dyRef = 2 * b ./ denom;
             dzRef = (1 - r2) ./ denom;
-            Rref = single(cameras(refIdx).R);
+            Rref = single(Rref);
             Rt = Rref.';
             dwx = Rt(1, 1) * dxRef + Rt(1, 2) * dyRef + Rt(1, 3) * dzRef;
             dwy = Rt(2, 1) * dxRef + Rt(2, 2) * dyRef + Rt(2, 3) * dzRef;

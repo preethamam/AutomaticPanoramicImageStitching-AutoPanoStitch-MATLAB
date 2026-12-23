@@ -52,7 +52,7 @@ function [xLimitsOut, yLimitsOut] = outputLimitsScratch(tform, xLimitsIn, yLimit
 
     % Argument validation (declared immediately below the function help)
     arguments
-        tform
+        tform {mustBeA(tform, {'numeric', 'struct', 'function_handle'})}
         xLimitsIn (1, 2) double
         yLimitsIn (1, 2) double
     end
@@ -127,7 +127,7 @@ function fwd = resolveForward(tform)
     %   fwd - Function handle with signature `UV = fwd(XY)` returning N×2 numeric
 
     arguments
-        tform
+        tform {mustBeA(tform, {'numeric', 'struct', 'function_handle'})}
     end
 
     if isa(tform, 'function_handle')

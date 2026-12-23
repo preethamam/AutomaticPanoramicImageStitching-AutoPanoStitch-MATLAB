@@ -44,3 +44,7 @@ scrachPaper.m
 
 # Folders
 Archive/
+
+# Claude Code files and Markdown files (README.md stays tracked)
+.claude/
+*.md

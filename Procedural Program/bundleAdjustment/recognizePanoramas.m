@@ -5,7 +5,8 @@ function [bundlerTformsAll, finalrefIdxsAll, panoIndices, concomps, panaromaCCs,
     %
     % Syntax
     %   [bundlerTformsAll, finalrefIdxsAll, panoIndices, concomps, panaromaCCs, connCompsNumber] = ...
-    %       recognizePanoramas(input, numMatches, matchesAll, keypointsAll, imageSizesAll, initialTformsAll)
+    %       recognizePanoramas(input, numMatches, matchesAll, keypointsAll, imageSizesAll, initialTformsAll, ...
+    %                          numMatchesG, concomps, ccBinSizes)
     %
     % Description
     %   Given feature-match information across a set of images, this function:
@@ -27,6 +28,9 @@ function [bundlerTformsAll, finalrefIdxsAll, panoIndices, concomps, panaromaCCs,
     %   imageSizesAll    - N-by-2 array of image sizes as [height width] (rows, cols).
     %   initialTformsAll - N-by-N cell array of initial geometric transforms between
     %                      image pairs (e.g., projective2d/affine2d or compatible structs).
+    %   numMatchesG      - graph object of the image matches (used for display).
+    %   concomps         - 1-by-N connected component label of each image.
+    %   ccBinSizes       - Number of images in each connected component.
     %
     % Outputs
     %   bundlerTformsAll - C-by-1 cell array; for each multi-image component, the
@@ -57,9 +61,9 @@ function [bundlerTformsAll, finalrefIdxsAll, panoIndices, concomps, panaromaCCs,
         keypointsAll cell
         imageSizesAll (:, 3) {mustBeNumeric, mustBeFinite, mustBeNonnegative}
         initialTformsAll (:, :) cell
-        numMatchesG
-        concomps
-        ccBinSizes
+        numMatchesG {mustBeA(numMatchesG, {'graph', 'digraph'})}
+        concomps (1, :) double {mustBeInteger, mustBePositive}
+        ccBinSizes (1, :) double {mustBeInteger, mustBeNonnegative}
     end
 
     % Cross-array consistency checks
@@ -161,12 +165,13 @@ function [bundlerTformsAll, finalrefIdxsAll, panoIndices, concomps, panaromaCCs,
 
         % Perform bundle adjustment
         BAtic = tic;
-        [bundlerTforms, finalrefIdxs] = bundleAdjustmentRKf(input, numMatches, matches, keypoints, ...
+        [bundlerTforms, finalrefIdxs] = bundleAdjustmentRKfFast(input, numMatches, matches, keypoints, ...
             imageSizes, initialTforms, ...
             'MaxLMIters', input.maxIterLM, 'Lambda0', input.lambda, ...
             'SigmaHuber', input.sigmaHuber, 'Verbose', input.verboseLM, ...
             'OneDirection', input.residualOneDirection, ...
-            'MaxMatches', input.MaxMatches);
+            'MaxMatches', input.MaxMatches,...
+            'AutoPlanar', input.AutoPlanar);
 
         fprintf('Final alignment (Bundle adjustment): %f seconds\n', toc(BAtic));
 

@@ -1,6 +1,6 @@
-function [panorama, rgbAnnotation] = renderPanorama(input, images, imgSize, cameras, mode, refIdx, opts)
+function [panorama, rgbAnnotation, mode] = renderPanorama(input, images, imgSize, cameras, mode, refIdx, opts)
     % RENDERPANORAMA Render a panorama in the chosen projection with optional blending.
-    %   [panorama, rgbAnnotation] = renderPanorama(images, cameras, mode, refIdx, opts)
+    %   [panorama, rgbAnnotation, mode] = renderPanorama(input, images, imgSize, cameras, mode, refIdx, opts)
     %   composes the set of input images onto a common panorama surface using the
     %   provided camera intrinsics/extrinsics. Supports multiple projection modes and
     %   blending strategies, with optional GPU acceleration and tiling for memory.
@@ -20,6 +20,9 @@ function [panorama, rgbAnnotation] = renderPanorama(input, images, imgSize, came
     %   - panorama      : Rendered panorama image as uint8 [H x W x 3].
     %   - rgbAnnotation : Optional annotated panorama (only when enabled in opts),
     %                     else empty [].
+    %   - mode          : Projection that was rendered. Differs from the input mode
+    %                     when a planar panorama of 180 deg or more was switched to
+    %                     'cylindrical' (opts.planarWideAction).
     %
     %   Notes
     %   - For 'spherical' and 'equirectangular', the mapping is identical here.
@@ -51,7 +54,13 @@ function [panorama, rgbAnnotation] = renderPanorama(input, images, imgSize, came
     if ~isfield(opts, 'robustPct'), opts.robustPct = [1 99]; end % percentile clip for planar bounds
     if ~isfield(opts, 'uvAbsCap'), opts.uvAbsCap = 8.0; end % |u|,|v| max in plane units (≈ FOV clamp)
     if ~isfield(opts, 'pixelPad'), opts.pixelPad = 24; end % extra border in **pixels** on panorama plane
-    if ~isfield(opts, 'autoRef'), opts.autoRef = true; end % auto-pick best planar refIdx
+    if ~isfield(opts, 'autoRef'), opts.autoRef = true; end % auto-pick best stereographic refIdx (planar: see planarView)
+    if ~isfield(opts, 'planarView'), opts.planarView = 'center'; end % planar view direction: 'center' (middle of the
+    % panorama) | 'minCanvas' (camera with the smallest canvas) | 'reference' (camera refIdx)
+    if ~isfield(opts, 'planarVertStretch'), opts.planarVertStretch = 1.2; end % planar height limit, relative to the
+    % undistorted scene height (crops the flared corners of wide panoramas); Inf keeps everything
+    if ~isfield(opts, 'planarWideAction'), opts.planarWideAction = 'cylindrical'; end % planar mode at 180 deg or more:
+    % 'cylindrical' (warn and switch) | 'warn' (warn only)
     if ~isfield(opts, 'canvasColor'), opts.canvasColor = 'black'; end % 'black' | 'white'
     if ~isfield(opts, 'gainCompensation'), opts.gainCompensation = true; end % Gain compensation on/off
     if ~isfield(opts, 'sigmaN'), opts.sigmaN = 10.0; end % Noise stddev for gain comp.
@@ -75,13 +84,39 @@ function [panorama, rgbAnnotation] = renderPanorama(input, images, imgSize, came
     panorama = []; rgbAnnotation = [];
 
     % Check if the panorama has translation
-    if cameras(1).noRotation == 1 || input.forcePlanarScan
+    if cameras(1).isPlanar
         [panorama, rgbAnnotation] = pureNonRotationalPanoramas(images, cameras, numImages, opts);
         return
     end
 
-    % ---- Auto-pick best planar refIdx by minimizing canvas area ----
-    if (strcmpi(mode, 'planar') || strcmpi(mode, 'perspective') || strcmpi(mode, 'stereographic')) && opts.autoRef
+    % ---- A plane cannot show a panorama of 180 deg or more ----
+    planarView = lower(validatestring(opts.planarView, {'center', 'minCanvas', 'reference'}, ...
+        'renderPanorama', 'opts.planarView'));
+    spanDeg = 0;
+
+    if ismember(lower(mode), {'planar', 'perspective'})
+        [isWide, spanDeg] = exceedsPlane(cameras, imgSize);
+
+        if isWide && strcmpi(opts.planarWideAction, 'cylindrical')
+            warning('renderPanorama:PlanarTooWide', ...
+                ['Panorama spans %.0f deg horizontally; a planar projection must stay below 180 deg. ', ...
+                 'Rendering cylindrical instead.'], spanDeg);
+            mode = 'cylindrical';
+        elseif isWide
+            warning('renderPanorama:PlanarTooWide', ...
+                ['Panorama spans %.0f deg horizontally; a planar projection must stay below 180 deg. ', ...
+                 'Parts of the scene will be missing.'], spanDeg);
+        end
+
+    end
+
+    % ---- Auto-pick best refIdx by minimizing canvas area ----
+    % 'center' needs it only as fallback: 180 deg or more has no centered view
+    isPlanarView = ismember(lower(mode), {'planar', 'perspective'});
+    searchPlanar = isPlanarView && (strcmp(planarView, 'mincanvas') || ...
+        (strcmp(planarView, 'center') && spanDeg >= 180));
+
+    if searchPlanar || (strcmpi(mode, 'stereographic') && opts.autoRef)
         bestArea = inf; bestIdx = refIdx;
 
         for ii = 1:numImages
@@ -121,12 +156,25 @@ function [panorama, rgbAnnotation] = renderPanorama(input, images, imgSize, came
         refIdx = bestIdx; % use the best reference going forward
     end
 
+    % World->view rotation of the flat projections
+    opts.Rref = cameras(refIdx).R;
+
+    if isPlanarView && strcmp(planarView, 'center')
+        % Look at the middle of the panorama, not along an existing camera
+        opts.Rref = centeredView(cameras, imgSize, opts.Rref);
+    end
+
+    % Cut wrap-around canvases inside an empty azimuth gap, not through an image
+    if ismember(lower(mode), {'cylindrical', 'spherical', 'equirectangular'})
+        cameras = moveSeamToGap(cameras, imgSize);
+    end
+
     % -------- 1) Bounds on chosen surface (using R' = c2w) --------
     switch lower(mode)
         case 'cylindrical'
             [thetaMin, thetaMax, heightMin, heightMax] = cylindricalBounds(cameras, imgSize);
-            dt = thetaMax - thetaMin; dh = heightMax - heightMin;
-            thetaMin = thetaMin - opts.margin * dt; thetaMax = thetaMax + opts.margin * dt;
+            dh = heightMax - heightMin;
+            [thetaMin, thetaMax] = padAzimuth(thetaMin, thetaMax, opts.margin);
             heightMin = heightMin - opts.margin * dh; heightMax = heightMax + opts.margin * dh;
 
             W = max(1, ceil(opts.fPan * (thetaMax - thetaMin) * opts.resScale));
@@ -136,8 +184,8 @@ function [panorama, rgbAnnotation] = renderPanorama(input, images, imgSize, came
 
         case 'spherical'
             [thetaMin, thetaMax, phiMin, phiMax] = sphericalBounds(cameras, imgSize);
-            dt = thetaMax - thetaMin; dp = phiMax - phiMin;
-            thetaMin = thetaMin - opts.margin * dt; thetaMax = thetaMax + opts.margin * dt;
+            dp = phiMax - phiMin;
+            [thetaMin, thetaMax] = padAzimuth(thetaMin, thetaMax, opts.margin);
             phiMin = phiMin - opts.margin * dp; phiMax = phiMax + opts.margin * dp;
 
             W = max(1, ceil(opts.fPan * (thetaMax - thetaMin) * opts.resScale));
@@ -147,9 +195,17 @@ function [panorama, rgbAnnotation] = renderPanorama(input, images, imgSize, came
 
         case {'planar', 'perspective'}
             % Tight bounds on the reference image plane (z_ref = +1)
-            Rref = cameras(refIdx).R; % world->ref
             [uMin, uMax, vMin, vMax] = planarBounds( ...
-                cameras, imgSize, Rref, opts.robustPct, opts.uvAbsCap);
+                cameras, imgSize, opts.Rref, opts.robustPct, opts.uvAbsCap);
+
+            % v = h / cos(theta): the corners of a wide panorama flare out far
+            % beyond the scene height h, so limit v to a multiple of h
+            if isfinite(opts.planarVertStretch)
+                [hMin, hMax] = viewHeight(cameras, imgSize, opts.Rref);
+                hMid = (hMin + hMax) / 2;
+                hHalf = opts.planarVertStretch * (hMax - hMin) / 2;
+                vMin = max(vMin, hMid - hHalf); vMax = min(vMax, hMid + hHalf);
+            end
 
             du = uMax - uMin; dv = vMax - vMin;
             uMin = uMin - opts.margin * du; uMax = uMax + opts.margin * du;
@@ -179,8 +235,8 @@ function [panorama, rgbAnnotation] = renderPanorama(input, images, imgSize, came
 
         case {'equirectangular'} % alias of spherical
             [thetaMin, thetaMax, phiMin, phiMax] = sphericalBounds(cameras, imgSize);
-            dt = thetaMax - thetaMin; dp = phiMax - phiMin;
-            thetaMin = thetaMin - opts.margin * dt; thetaMax = thetaMax + opts.margin * dt;
+            dp = phiMax - phiMin;
+            [thetaMin, thetaMax] = padAzimuth(thetaMin, thetaMax, opts.margin);
             phiMin = phiMin - opts.margin * dp; phiMax = phiMax + opts.margin * dp;
 
             W = max(1, ceil(opts.fPan * (thetaMax - thetaMin) * opts.resScale));
@@ -190,7 +246,7 @@ function [panorama, rgbAnnotation] = renderPanorama(input, images, imgSize, came
 
         case 'stereographic'
             % Bounds on the stereographic plane (relative to the reference camera)
-            Rref = cameras(refIdx).R; % world->ref
+            Rref = opts.Rref; % world->ref
             [aMin, aMax, bMin, bMax] = stereographicBounds( ...
                 cameras, imgSize, Rref, opts.robustPct, opts.uvAbsCap);
 
@@ -230,6 +286,10 @@ function [panorama, rgbAnnotation] = renderPanorama(input, images, imgSize, came
         otherwise
             error('mode must be cylindrical, spherical, or planar/perspective');
     end
+
+    % Pixels per plane unit / radian on the final canvas. Without this, a canvas
+    % reduced by the pixel cap is cut off instead of scaled down.
+    opts.fPan = opts.fPan * opts.resScale;
 
     % Choose device
     onGPU = opts.useGPU && (gpuDeviceCount > 0);
@@ -364,7 +424,7 @@ function [panorama, rgbAnnotation] = renderPanorama(input, images, imgSize, came
                     u = single(u0) + xpT / single(opts.fPan);
                     v = single(v0) + ypT / single(opts.fPan);
                     dzRef = ones(size(u), 'like', u);
-                    Rref = single(cameras(refIdx).R);
+                    Rref = single(opts.Rref);
                     dwx = Rref(1, 1) .* u + Rref(2, 1) .* v + Rref(3, 1) .* dzRef;
                     dwy = Rref(1, 2) .* u + Rref(2, 2) .* v + Rref(3, 2) .* dzRef;
                     dwz = Rref(1, 3) .* u + Rref(2, 3) .* v + Rref(3, 3) .* dzRef;
@@ -374,7 +434,7 @@ function [panorama, rgbAnnotation] = renderPanorama(input, images, imgSize, came
                     b = single(v0) + ypT / single(opts.fPan);
                     r2 = a .* a + b .* b; denom = (1 + r2);
                     dxr = 2 * a ./ denom; dyr = 2 * b ./ denom; dzr = (1 - r2) ./ denom;
-                    Rref = single(cameras(refIdx).R);
+                    Rref = single(opts.Rref);
                     dwx = Rref(1, 1) .* dxr + Rref(2, 1) .* dyr + Rref(3, 1) .* dzr;
                     dwy = Rref(1, 2) .* dxr + Rref(2, 2) .* dyr + Rref(3, 2) .* dzr;
                     dwz = Rref(1, 3) .* dxr + Rref(2, 3) .* dyr + Rref(3, 3) .* dzr;
@@ -450,140 +510,58 @@ function [panorama, rgbAnnotation] = renderPanorama(input, images, imgSize, came
                     images, cameras, mode, refIdx, opts, [], [], th0, [], ph0);
         end
 
-        % Shift by crop origin (panorama was cropped after coords were computed)
-        xBoxes = cellfun(@(x) x - dx, xBoxes, 'uni', 0);
-        yBoxes = cellfun(@(y) y - dy, yBoxes, 'uni', 0);
-        centers = centers - [dx dy];
-
         % Panorama size AFTER crop
         Hc = size(panorama, 1);
         Wc = size(panorama, 2);
 
-        % --- compute valid (non-black) support polygon once ---
-        validMask = any(panorama ~= 0, 3); % non-black pixels
-        validMask = imfill(validMask, 'holes'); % optional, stabilizes boundary
-
-        B = bwboundaries(validMask);
-
-        if isempty(B)
-            supportPoly = [];
+        % A full turn in pixels (the canvas can be narrower, never wider)
+        if ismember(lower(mode), {'spherical', 'equirectangular', 'cylindrical'})
+            period = 2 * pi * opts.fPan;
         else
-            % pick largest boundary
-            lens = cellfun(@(b) size(b, 1), B);
-            [~, id] = max(lens);
-            b = B{id}; % [row col]
-            supportXY = [b(:, 2) b(:, 1)]; % -> [x y]
-
-            supportPoly = polyshape(supportXY(:, 1), supportXY(:, 2), 'Simplify', true);
+            period = inf;
         end
 
-        % Validate, pack, and draw
-        isValid = cellfun(@(x, y) numel(x) == numel(y) && numel(x) >= 3 && ...
-            all(isfinite(x)) && all(isfinite(y)), ...
-            xBoxes, yBoxes);
+        % Outlines are drawn as open lines, not polygons, so a box that crosses
+        % the seam stays open there and closes at the other end of the panorama.
+        lineCells = {};
+        lineOwner = []; % image index of each line (for color)
 
-        xBoxesV = xBoxes(isValid);
-        yBoxesV = yBoxes(isValid);
-        centersV = centers(isValid, :);
-
-        polyCells = {};
-        polyOwner = []; % which image idx each poly belongs to (for color)
-
-        for i = 1:numel(xBoxesV)
-            x = xBoxesV{i};
-            y = yBoxesV{i};
-
-            if any(~isfinite(x)) || any(~isfinite(y)) || numel(x) < 3
-                continue;
-            end
-
-            if ismember(lower(mode), {'spherical', 'equirectangular', 'cylindrical'})
-                polys = splitPolyAtSeam(x, y, Wc); % <-- defined below
-            else
-                polys = {[x(:) y(:)]};
-            end
-
-            for k = 1:numel(polys)
-                P = polys{k};
-                if size(P, 1) < 3, continue; end
-
-                if ~isempty(supportPoly)
-                    boxPoly = polyshape(P(:, 1), P(:, 2), 'Simplify', true);
-                    I = intersect(boxPoly, supportPoly);
-
-                    if I.NumRegions < 1
-                        continue;
-                    end
-
-                    % keep each region as its own polygon
-                    regs = regions(I);
-
-                    for r = 1:numel(regs)
-                        [xx, yy] = boundary(regs(r));
-
-                        if numel(xx) >= 3
-                            Pr = [xx(:) yy(:)];
-                            polyCells{end + 1} = reshape(Pr.', 1, []); %#ok<AGROW>
-                            polyOwner(end + 1) = i; %#ok<AGROW>
-                        end
-
-                    end
-
-                else
-                    polyCells{end + 1} = reshape(P.', 1, []);
-                    polyOwner(end + 1) = i;
-                end
-
-            end
-
+        for i = 1:numImages
+            % Shift by crop origin (coords were computed before the crop)
+            lines = outlineOnCanvas(xBoxes{i} - dx, yBoxes{i} - dy, period, Wc);
+            lineCells = [lineCells, lines]; %#ok<AGROW>
+            lineOwner = [lineOwner, repmat(i, 1, numel(lines))]; %#ok<AGROW>
         end
 
-        % Colors: repeat the original image color for split polys
+        rgbAnnotation = panorama;
         colorMat = brightColors(numImages);
-        colorMatV = colorMat(isValid, :);
-        colorMatDraw = colorMatV(polyOwner, :);
 
-        rgbAnnotation = insertShape(panorama, 'Polygon', polyCells, ...
-            'Color', colorMatDraw, 'LineWidth', 2);
-
-        % Image numbers as labels
-        labels = arrayfun(@num2str, 1:numel(xBoxesV), 'uni', 0);
-        fontSize = 24;
-        labelPos = zeros(numel(xBoxesV), 2);
-
-        for i = 1:numel(xBoxesV)
-            % All polygon pieces belonging to image i
-            idx = find(polyOwner == i);
-
-            % Fallback (should rarely happen)
-            if isempty(idx)
-                labelPos(i, :) = centersV(i, :);
-                continue;
-            end
-
-            % Pick the largest visible polygon piece
-            areas = zeros(numel(idx), 1);
-
-            for k = 1:numel(idx)
-                P = reshape(polyCells{idx(k)}, 2, []).';
-                areas(k) = polygonArea(P);
-            end
-
-            [~, m] = max(areas);
-            P = reshape(polyCells{idx(m)}, 2, []).';
-
-            % True area centroid
-            c = polygonCentroid(P);
-
-            if any(~isfinite(c))
-                c = mean(P, 1);
-            end
-
-            labelPos(i, :) = c;
+        % Flat projections stretch the canvas far beyond the image size, so
+        % their annotations follow the canvas size as well
+        if ismember(lower(mode), {'planar', 'perspective', 'stereographic'})
+            [lineWidth, fontSize] = annotationSizes(images, opts.resScale, [Hc, Wc]);
+        else
+            [lineWidth, fontSize] = annotationSizes(images, opts.resScale);
         end
 
-        % Draw the image numbers
-        rgbAnnotation = insertText(rgbAnnotation, labelPos, labels, ...
+        if ~isempty(lineCells)
+            rgbAnnotation = insertShape(rgbAnnotation, 'Line', lineCells, ...
+                'Color', colorMat(lineOwner, :), 'LineWidth', lineWidth);
+        end
+
+        % Image numbers at the projected image centers, kept on the canvas
+        labelPos = centers - [dx dy];
+
+        if isfinite(period)
+            labelPos(:, 1) = mod(labelPos(:, 1) - 1, period) + 1;
+        end
+
+        hasLabel = all(isfinite(labelPos), 2);
+        labelPos(:, 1) = max(1, min(Wc - 2 * fontSize, labelPos(:, 1)));
+        labelPos(:, 2) = max(1, min(Hc - 2 * fontSize, labelPos(:, 2)));
+        labels = arrayfun(@num2str, 1:numImages, 'uni', 0);
+
+        rgbAnnotation = insertText(rgbAnnotation, labelPos(hasLabel, :), labels(hasLabel), ...
             'FontSize', fontSize, 'BoxColor', 'red', 'TextColor', 'white');
 
         warning('on', 'all');
@@ -600,354 +578,98 @@ function [panorama, rgbAnnotation] = renderPanorama(input, images, imgSize, came
 
 end
 
-function A = polygonArea(P)
-    %POLYGONAREA Signed area of a simple polygon (shoelace formula).
+function [lineWidth, fontSize] = annotationSizes(images, resScale, canvasSize)
+    %ANNOTATIONSIZES Box line width and label font size for the image resolution.
     %
-    %   A = polygonArea(P)
+    %   [lineWidth, fontSize] = annotationSizes(images, resScale, canvasSize)
+    %
+    % A line width of 2 and a font size of 24 suit images with an 800 pixel long
+    % side. Both grow in proportion for larger images, so the annotations look
+    % the same with and without input resizing. They never go below 2 and 24.
+    % If canvasSize is given, the larger of the image and canvas scales is used,
+    % which keeps the annotations readable on strongly stretched canvases.
     %
     % Inputs
-    %   P : Nx2 numeric array of polygon vertices [x y].
-    %       - Polygon does not need to be closed.
-    %       - Vertices should be ordered CW or CCW.
+    %   images   : cell array of source images.
+    %   resScale : (optional) panorama resolution scale factor. Default: 1.
+    %   canvasSize : (optional) panorama [height, width] in pixels. Default: []
+    %                (image size only).
     %
-    % Output
-    %   A : nonnegative scalar area.
+    % Outputs
+    %   lineWidth : line width in pixels for insertShape (integer, >= 2).
+    %   fontSize  : font size for insertText (integer, 24 to 200).
 
     arguments
-        P (:, 2) {mustBeNumeric, mustBeReal, mustBeFinite}
+        images cell {mustBeNonempty}
+        resScale (1, 1) {mustBeNumeric, mustBeFinite, mustBePositive} = 1
+        canvasSize {mustBeNumeric, mustBeFinite, mustBePositive} = []
     end
 
-    if size(P, 1) < 3
-        A = 0;
-        return;
+    refLongSide = 800; % image long side that suits the base sizes
+    refCanvasSide = 1100; % sqrt(canvas area) that suits the base sizes
+    baseLineWidth = 2;
+    baseFontSize = 24;
+    maxFontSize = 200; % upper limit of insertText
+
+    % Median, so that one odd-sized image does not set the scale
+    longSides = cellfun(@(I) max(size(I, 1), size(I, 2)), images);
+    scale = max(1, median(longSides(:)) * resScale / refLongSide);
+
+    if ~isempty(canvasSize)
+        scale = max(scale, sqrt(prod(double(canvasSize))) / refCanvasSide);
     end
 
-    x = P(:, 1);
-    y = P(:, 2);
-
-    % Close polygon implicitly
-    x2 = x([2:end 1]);
-    y2 = y([2:end 1]);
-
-    A = 0.5 * abs(sum(x .* y2 - x2 .* y));
-
+    lineWidth = round(baseLineWidth * scale);
+    fontSize = min(maxFontSize, round(baseFontSize * scale));
 end
 
-function c = polygonCentroid(P)
-    %POLYGONCENTROID Area centroid of a simple polygon.
+function lines = outlineOnCanvas(x, y, period, W)
+    %OUTLINEONCANVAS Copies of a projected outline that are visible on the canvas.
     %
-    %   c = polygonCentroid(P)
+    %   lines = outlineOnCanvas(x, y, period, W)
     %
-    % Inputs
-    %   P : Nx2 numeric array of polygon vertices [x y].
-    %       - Polygon does not need to be closed.
-    %       - Vertices should be ordered CW or CCW.
-    %
-    % Output
-    %   c : 1x2 centroid [cx cy].
-    %       For degenerate polygons (area near zero), returns mean(P,1).
-
-    arguments
-        P (:, 2) {mustBeNumeric, mustBeReal, mustBeFinite}
-    end
-
-    if isempty(P)
-        c = [NaN NaN];
-        return;
-    end
-
-    x = P(:, 1);
-    y = P(:, 2);
-
-    % Close polygon
-    x2 = x([2:end 1]);
-    y2 = y([2:end 1]);
-
-    cross = x .* y2 - x2 .* y;
-
-    A = sum(cross) / 2;
-
-    if abs(A) < eps
-        % Degenerate polygon fallback
-        c = mean(P, 1);
-        return;
-    end
-
-    cx = sum((x + x2) .* cross) / (6 * A);
-    cy = sum((y + y2) .* cross) / (6 * A);
-
-    c = [cx cy];
-end
-
-function polys = splitPolyAtSeam(x, y, W)
-    %SPLITPOLYATSEAM Split a seam-wrapping polygon into up to two polygons.
-    %
-    %   polys = splitPolyAtSeam(x, y, W)
-    %
-    % The polygon vertices may wrap around the panorama seam at x=1/x=W.
-    % This function unwraps x to enforce continuity, clips to the x-range
-    % [1, W], and returns one or more polygons that do not cross the seam.
+    % On a wrap-around canvas the outline is made continuous across the seam and
+    % repeated every full turn. Each copy that reaches the canvas is returned
+    % whole; insertShape cuts off the part outside the image, which leaves the
+    % box open at the seam instead of closing it with a false vertical edge.
     %
     % Inputs
-    %   x, y : vectors of equal length containing vertex coordinates.
-    %   W    : scalar panorama width (in pixels/columns).
+    %   x, y   : 1xN outline coordinates in pixels. NaN breaks the line.
+    %   period : width of a full turn in pixels, inf if the canvas does not wrap.
+    %   W      : canvas width in pixels.
     %
     % Output
-    %   polys : cell array of Nx2 polygons (each is [x y], not closed).
+    %   lines  : 1xM cell array of [x1 y1 x2 y2 ...] vectors for insertShape.
 
     arguments
-        x {mustBeNumeric, mustBeReal, mustBeFinite, mustBeVector}
-        y {mustBeNumeric, mustBeReal, mustBeFinite, mustBeVector}
-        W (1, 1) {mustBeNumeric, mustBeReal, mustBeFinite, mustBePositive}
+        x (1, :) {mustBeNumeric, mustBeReal}
+        y (1, :) {mustBeNumeric, mustBeReal}
+        period (1, 1) {mustBeNumeric, mustBePositive}
+        W (1, 1) {mustBeNumeric, mustBeFinite, mustBePositive}
     end
 
-    if numel(x) ~= numel(y)
-        error('splitPolyAtSeam:SizeMismatch', 'x and y must have the same number of elements.');
-    end
+    lines = {};
 
-    x = x(:); y = y(:);
+    % Runs of finite points
+    d = diff([false, isfinite(x) & isfinite(y), false]);
+    runStart = find(d == 1); runEnd = find(d == -1) - 1;
 
-    % Wrap into [1..W] for stable unwrapping
-    xw = mod(x - 1, W) + 1;
+    for r = 1:numel(runStart)
+        if runEnd(r) == runStart(r), continue; end
 
-    % Close polygon if needed
-    if xw(1) ~= xw(end) || y(1) ~= y(end)
-        xw = [xw; xw(1)];
-        y = [y; y(1)];
-    end
+        xr = x(runStart(r):runEnd(r));
+        yr = y(runStart(r):runEnd(r));
+        shifts = 0;
 
-    % ---- 1) Unwrap x to be continuous (remove seam jumps) ----
-    xu = xw;
-
-    for i = 2:numel(xu)
-        dx = xu(i) - xu(i - 1);
-
-        if dx > W / 2
-            xu(i:end) = xu(i:end) - W;
-        elseif dx < -W / 2
-            xu(i:end) = xu(i:end) + W;
+        if isfinite(period)
+            xr = unwrap(xr * (2 * pi / period)) * (period / (2 * pi));
+            shifts = (ceil((1 - max(xr)) / period):floor((W - min(xr)) / period)) * period;
         end
 
-    end
-
-    P0 = [xu(1:end - 1) y(1:end - 1)];
-    % quick reject: if fully inside, no split needed
-    if all(P0(:, 1) >= 1 & P0(:, 1) <= W)
-        polys = {[xw(1:end - 1) y(1:end - 1)]};
-        return;
-    end
-
-    % ---- 2) Clip to [1,W] for the main piece ----
-    Pmain = clipPolyXRange(P0, 1, W);
-
-    % ---- 3) Clip a shifted copy (captures the wrapped-around piece) ----
-    Pshift = P0;
-    Pshift(:, 1) = Pshift(:, 1) - W;
-    Pwrap = clipPolyXRange(Pshift, 1, W);
-
-    % ---- 4) Wrap x back to [1,W] and output ----
-    polys = {};
-
-    if size(Pmain, 1) >= 3
-        Pmain(:, 1) = mod(Pmain(:, 1) - 1, W) + 1;
-        Pmain = uniqueStableRows(Pmain);
-        Pmain = rotatePolyAwayFromSeam(Pmain, W); % <<< ADD
-        polys{end + 1} = Pmain;
-    end
-
-    if size(Pwrap, 1) >= 3
-        Pwrap(:, 1) = mod(Pwrap(:, 1) - 1, W) + 1;
-        Pwrap = uniqueStableRows(Pwrap);
-        Pwrap = rotatePolyAwayFromSeam(Pwrap, W); % <<< ADD
-        polys{end + 1} = Pwrap;
-    end
-
-    if isempty(polys)
-        polys = {[xw(1:end - 1) y(1:end - 1)]}; % robust fallback
-    end
-
-end
-
-function P = clipPolyXRange(P, xmin, xmax)
-    %CLIPPOLYXRANGE Clip a polygon to a vertical slab xmin <= x <= xmax.
-    %
-    %   P = clipPolyXRange(P, xmin, xmax)
-    %
-    % Uses Sutherland–Hodgman polygon clipping against the two vertical
-    % boundaries. Preserves vertex order to avoid closure artifacts.
-    %
-    % Inputs
-    %   P    : Nx2 numeric array of polygon vertices [x y].
-    %   xmin : scalar left boundary.
-    %   xmax : scalar right boundary.
-    %
-    % Output
-    %   P : Mx2 clipped polygon (may be empty).
-
-    arguments
-        P (:, 2) {mustBeNumeric, mustBeReal, mustBeFinite}
-        xmin (1, 1) {mustBeNumeric, mustBeReal, mustBeFinite}
-        xmax (1, 1) {mustBeNumeric, mustBeReal, mustBeFinite}
-    end
-
-    if xmin > xmax
-        error('clipPolyXRange:InvalidRange', 'xmin must be <= xmax.');
-    end
-
-    if isempty(P), return; end
-
-    % clip against x >= xmin
-    P = clipOne(P, @(p) p(1) >= xmin, @(a, b) intersectX(a, b, xmin));
-    if isempty(P), return; end
-
-    % clip against x <= xmax
-    P = clipOne(P, @(p) p(1) <= xmax, @(a, b) intersectX(a, b, xmax));
-end
-
-function Q = clipOne(P, insideFn, intersectFn)
-    %CLIPONE Clip a polygon against a single half-plane boundary.
-    %
-    %   Q = clipOne(P, insideFn, intersectFn)
-    %
-    % Inputs
-    %   P           : Nx2 numeric polygon vertices [x y].
-    %   insideFn    : function handle, insideFn(pt) -> logical scalar.
-    %   intersectFn : function handle, intersectFn(A,B) -> 1x2 intersection point.
-    %
-    % Output
-    %   Q : Mx2 clipped polygon (may be empty).
-
-    arguments
-        P (:, 2) {mustBeNumeric, mustBeReal, mustBeFinite}
-        insideFn (1, 1) function_handle
-        intersectFn (1, 1) function_handle
-    end
-
-    Q = zeros(0, 2);
-    n = size(P, 1);
-    if n == 0, return; end
-
-    S = P(end, :);
-    S_in = insideFn(S);
-
-    for i = 1:n
-        E = P(i, :);
-        E_in = insideFn(E);
-
-        if E_in
-
-            if ~S_in
-                Q(end + 1, :) = intersectFn(S, E); %#ok<AGROW>
-            end
-
-            Q(end + 1, :) = E; %#ok<AGROW>
-        elseif S_in
-            Q(end + 1, :) = intersectFn(S, E); %#ok<AGROW>
+        for s = shifts
+            lines{end + 1} = reshape([xr + s; yr], 1, []); %#ok<AGROW>
         end
 
-        S = E;
-        S_in = E_in;
-    end
-
-end
-
-function I = intersectX(A, B, xk)
-    %INTERSECTX Intersection of segment A->B with vertical line x = xk.
-    %
-    %   I = intersectX(A, B, xk)
-    %
-    % Inputs
-    %   A, B : 1x2 numeric points [x y].
-    %   xk   : scalar x-location of the vertical line.
-    %
-    % Output
-    %   I : 1x2 point [xk y] on the segment (clamped to t in [0,1]).
-
-    arguments
-        A (1, 2) {mustBeNumeric, mustBeReal, mustBeFinite}
-        B (1, 2) {mustBeNumeric, mustBeReal, mustBeFinite}
-        xk (1, 1) {mustBeNumeric, mustBeReal, mustBeFinite}
-    end
-
-    x1 = A(1); y1 = A(2);
-    x2 = B(1); y2 = B(2);
-
-    if x2 == x1
-        t = 0; % degenerate; shouldn't happen often
-    else
-        t = (xk - x1) / (x2 - x1);
-    end
-
-    t = max(0, min(1, t));
-    I = [xk, y1 + t * (y2 - y1)];
-end
-
-function P = uniqueStableRows(P)
-    %UNIQUESTABLEROWS Remove near-duplicate consecutive vertices, stably.
-    %
-    %   P = uniqueStableRows(P)
-    %
-    % Removes consecutive points that are within a small tolerance. This is
-    % useful after clipping where eps-jitter can create repeated vertices.
-    %
-    % Input
-    %   P : Nx2 numeric array of vertices [x y].
-    %
-    % Output
-    %   P : Mx2 array with stable order preserved.
-
-    arguments
-        P (:, 2) {mustBeNumeric, mustBeReal, mustBeFinite}
-    end
-
-    if isempty(P), return; end
-    tol = 1e-6;
-
-    d = sqrt(sum(diff(P, 1, 1) .^ 2, 2));
-    keep = [true; d > tol];
-    P = P(keep, :);
-
-    % also remove a duplicate closing point if it equals the first (within tol)
-    if size(P, 1) >= 2 && norm(P(end, :) - P(1, :)) <= tol
-        P(end, :) = [];
-    end
-
-end
-
-function P = rotatePolyAwayFromSeam(P, W)
-    %ROTATEPOLYAWAYFROMSEAM Rotate polygon vertices to avoid seam-closure spikes.
-    %
-    %   P = rotatePolyAwayFromSeam(P, W)
-    %
-    % After wrapping/clipping near the panorama seam, the implicit closing edge
-    % (last->first) can become a large jump in x, producing a visible spike.
-    % This function rotates the vertex order so that the largest |dx| edge is
-    % not used as the closing edge.
-    %
-    % Inputs
-    %   P : Nx2 numeric polygon vertices [x y].
-    %   W : scalar panorama width used to detect seam-scale jumps.
-    %
-    % Output
-    %   P : Nx2 polygon vertices with rotated starting index.
-
-    arguments
-        P (:, 2) {mustBeNumeric, mustBeReal, mustBeFinite}
-        W (1, 1) {mustBeNumeric, mustBeReal, mustBeFinite, mustBePositive}
-    end
-
-    if size(P, 1) < 3, return; end
-
-    x = P(:, 1);
-    x2 = x([2:end 1]);
-    dx = x2 - x; % raw dx in wrapped coords
-
-    [mx, k] = max(abs(dx)); % largest jump edge index
-
-    % Only rotate if there is a meaningful jump (seam/cut artifact)
-    if mx > W / 4
-        % start at the vertex AFTER the jump edge
-        P = P([k + 1:end 1:k], :);
     end
 
 end
@@ -1130,15 +852,16 @@ function [panorama, rgbAnnotation] = pureNonRotationalPanoramas(images, cameras,
 
         % Generate N random colors (each row is [R G B])
         colorMat = brightColors(numImages);
+        [lineWidth, fontSize] = annotationSizes(images);
 
         % Annotation of bounding boxes
         rgbAnnotation = insertShape(panorama, 'Polygon', polyCells, ...
-            'Color', colorMat, 'LineWidth', 2);
+            'Color', colorMat, 'LineWidth', lineWidth);
         labels = arrayfun(@num2str, 1:numel(xBoxesV), 'uni', 0);
 
         % Annotation of image numbers
         rgbAnnotation = insertText(rgbAnnotation, centersV, labels, ...
-            'FontSize', 24, 'BoxColor', 'red', 'TextColor', 'white');
+            'FontSize', fontSize, 'BoxColor', 'red', 'TextColor', 'white');
     end
 
     % Clear GPU arrays if used
@@ -1167,7 +890,7 @@ function [Iw, Ww, xBoxes, yBoxes, centers] = pureNonRotationalImagesToCanvas(ima
     arguments
         images cell
         tforms cell
-        outputView
+        outputView (1, 1) {mustBeA(outputView, {'imref2d', 'struct'})}
         srcWeights cell
         opts (1, 1) struct
     end
@@ -1627,7 +1350,7 @@ function [xBoxes, yBoxes, centers] = allWarpedBoxes(images, cameras, mode, refId
     % Outputs:
     %   xBoxes  - cell array of polygon X coordinates (per-image)
     %   yBoxes  - cell array of polygon Y coordinates (per-image)
-    %   centers - Nx2 matrix of polygon centroids
+    %   centers - Nx2 matrix of projected image centers
 
     arguments
         images cell
@@ -1635,11 +1358,11 @@ function [xBoxes, yBoxes, centers] = allWarpedBoxes(images, cameras, mode, refId
         mode {mustBeTextScalar}
         refIdx (1, 1) {mustBeNumeric, mustBeFinite, mustBePositive}
         opts (1, 1) struct
-        u0
-        v0
-        th0
-        h0
-        ph0
+        u0 {mustBeNumeric, mustBeScalarOrEmpty}
+        v0 {mustBeNumeric, mustBeScalarOrEmpty}
+        th0 {mustBeNumeric, mustBeScalarOrEmpty}
+        h0 {mustBeNumeric, mustBeScalarOrEmpty}
+        ph0 {mustBeNumeric, mustBeScalarOrEmpty}
     end
 
     N = numel(images);
@@ -1657,7 +1380,7 @@ function [xPoly, yPoly, centroid] = warpedBBoxes(imageSize, cam, mode, ...
         refIdx, cameras, opts, u0, v0, th0, h0, ph0, fPan)
     % WARPEDBBOXES Project the image boundary into panorama coordinates.
     %   [xPoly, yPoly, centroid] = warpedBBoxes(imageSize, cam, mode, refIdx, cameras, opts, ...)
-    %   computes the 4-corner polygon and its centroid on the panorama surface.
+    %   computes the closed image outline and the image center on the panorama surface.
     %
     % Inputs:
     %   imageSize - [H W C] size of the source image
@@ -1670,9 +1393,9 @@ function [xPoly, yPoly, centroid] = warpedBBoxes(imageSize, cam, mode, ...
     %   fPan      - panorama focal length (scalar)
     %
     % Outputs:
-    %   xPoly    - 1x5 vector of X polygon coordinates (closed loop)
-    %   yPoly    - 1x5 vector of Y polygon coordinates (closed loop)
-    %   centroid - 1x2 centroid coordinate [x y]
+    %   xPoly    - 1xN vector of X outline coordinates (closed loop)
+    %   yPoly    - 1xN vector of Y outline coordinates (closed loop)
+    %   centroid - 1x2 projected image center [x y]
 
     arguments
         imageSize (:, :) {mustBeNumeric}
@@ -1681,11 +1404,11 @@ function [xPoly, yPoly, centroid] = warpedBBoxes(imageSize, cam, mode, ...
         refIdx (1, 1) {mustBeNumeric, mustBeFinite, mustBePositive}
         cameras struct
         opts (1, 1) struct
-        u0
-        v0
-        th0
-        h0
-        ph0
+        u0 {mustBeNumeric, mustBeScalarOrEmpty}
+        v0 {mustBeNumeric, mustBeScalarOrEmpty}
+        th0 {mustBeNumeric, mustBeScalarOrEmpty}
+        h0 {mustBeNumeric, mustBeScalarOrEmpty}
+        ph0 {mustBeNumeric, mustBeScalarOrEmpty}
         fPan (1, 1) {mustBeNumeric, mustBeFinite, mustBePositive}
     end
 
@@ -1705,8 +1428,12 @@ function [xPoly, yPoly, centroid] = warpedBBoxes(imageSize, cam, mode, ...
     bottom_u = linspace(Wc - epsPix, 1 + epsPix, nEdge);
     bottom_v = (Hc - epsPix) * ones(1, nEdge);
 
-    u = [top_u, right_u, bottom_u];
-    v = [top_v, right_v, bottom_v];
+    left_u = (1 + epsPix) * ones(1, nEdge);
+    left_v = linspace(Hc - epsPix, 1 + epsPix, nEdge);
+
+    % Closed border (ends where it starts), then the image center as last point
+    u = [top_u, right_u, bottom_u, left_u, (1 + Wc) / 2];
+    v = [top_v, right_v, bottom_v, left_v, (1 + Hc) / 2];
 
     xy1 = [u; v; ones(1, numel(u))];
 
@@ -1716,8 +1443,9 @@ function [xPoly, yPoly, centroid] = warpedBBoxes(imageSize, cam, mode, ...
     % Map world ray to panorama coords (u,v) or (theta,h) or (theta,phi)
     switch lower(mode)
         case 'planar'
-            Rref = cameras(refIdx).R;
+            Rref = opts.Rref;
             rayR = Rref * rayW; zr = rayR(3, :);
+            zr(zr <= 1e-6) = NaN; % behind the plane: not visible
             ur = rayR(1, :) ./ zr; vr = rayR(2, :) ./ zr; % plane coords
             x = (ur - u0) * fPan; y = (vr - v0) * fPan;
 
@@ -1738,7 +1466,7 @@ function [xPoly, yPoly, centroid] = warpedBBoxes(imageSize, cam, mode, ...
 
         case 'stereographic'
             % Project to the reference camera frame first
-            Rref = cameras(refIdx).R;
+            Rref = opts.Rref;
             rayR = Rref * rayW; % to ref camera frame
             % normalize direction
             nr = sqrt(sum(rayR .^ 2, 1));
@@ -1757,8 +1485,11 @@ function [xPoly, yPoly, centroid] = warpedBBoxes(imageSize, cam, mode, ...
         otherwise , error('mode');
     end
 
-    xPoly = [x, x(1)]; yPoly = [y, y(1)];
-    centroid = [mean(x), mean(y)];
+    % Canvas pixel 1 is at the origin (th0, u0, ...)
+    x = x + 1; y = y + 1;
+
+    xPoly = x(1:end - 1); yPoly = y(1:end - 1);
+    centroid = [x(end), y(end)];
 end
 
 function srcW = warpWeights(images, N)
@@ -1839,24 +1570,25 @@ end
 function s = tern(cond, a, b)
     % TERN Ternary-like conditional selection.
     % s = tern(cond, a, b)
-    % - cond: logical scalar or array. If true selects from a; otherwise from b.
-    % - a: value(s) returned where cond is true. Must be size-compatible with cond/b.
-    % - b: value(s) returned where cond is false. Must be size-compatible with cond/a.
-    % Returns s: selected value(s); size and type follow standard MATLAB assignment rules.
+    %   Returns a, unchanged, when cond is true; otherwise returns b, unchanged.
+    %
     % Notes:
-    % - If cond is a scalar, returns a when cond is true, otherwise b.
-    % - If cond is an array, selection is element-wise; scalars in a or b are expanded as needed.
+    % - Selection is NOT element-wise. An array cond follows the rules of a
+    %   MATLAB if statement: it is true only when it is nonempty and all of its
+    %   elements are nonzero.
+    % - Both a and b are evaluated by the caller before the selection is made.
+    %
     % Examples:
     % - s = tern(true, 1, 2)              % returns 1
-    % - s = tern([true false], 10, [1 2]) % returns [10 2]
+    % - s = tern([true false], 10, [1 2]) % returns [1 2] (not all true)
     %
     % Inputs:
-    %   cond - logical scalar or array
-    %   a    - value(s) chosen where cond is true
-    %   b    - value(s) chosen where cond is false
+    %   cond - logical or numeric condition, normally a scalar
+    %   a    - value of any type, returned when cond is true
+    %   b    - value of any type, returned when cond is false
     %
     % Outputs:
-    %   s    - selected value(s) (type/shape depends on inputs)
+    %   s    - either a or b, with its type and size unchanged
     arguments
         cond {mustBeNumericOrLogical}
         a
@@ -1986,6 +1718,91 @@ function [panoCropped, rect, didCrop] = cropNonzeroBbox(panorama, canvasColor)
 end
 
 % ============================================================
+function cams = moveSeamToGap(cams, imgSize)
+    % MOVESEAMTOGAP Rotate the world about +Y so the canvas cut lies in a gap.
+    %   cams = moveSeamToGap(cams, imgSize) finds the widest range of azimuth
+    %   that no image covers and turns all cameras about the vertical (Y) axis
+    %   so that this range is centred on theta = +/-180 deg, where the
+    %   cylindrical/spherical canvas is cut. Otherwise a panorama of slightly
+    %   less than 360 deg is cut through an image and the empty range shows up
+    %   as a black band inside the canvas.
+    %
+    %   Cameras are returned unchanged when there is no gap (closed 360 deg
+    %   panorama) or when the cut already lies in an uncovered range.
+    %
+    % Inputs:
+    %   cams    - struct array of camera parameters (K, R world-to-camera)
+    %   imgSize - Nx3 array of per-image sizes
+    %
+    % Output:
+    %   cams    - cameras with R replaced by R * Ry (relative poses unchanged)
+
+    arguments
+        cams struct
+        imgSize (:, 3) {mustBeNumeric}
+    end
+
+    nBins = 3600; % 0.1 deg azimuth bins, bin 1 starts at -180 deg
+    binW = 2 * pi / nBins;
+    covered = false(1, nBins);
+
+    for i = 1:numel(cams)
+        H = imgSize(i, 1); W = imgSize(i, 2);
+        [U, V] = meshgrid(linspace(1, W, 48), linspace(1, H, 32));
+        rayW = cams(i).R' * (cams(i).K \ [U(:)'; V(:)'; ones(1, numel(U))]);
+        theta = atan2(rayW(1, :), rayW(3, :));
+
+        % Azimuth interval of this image, measured from its optical axis
+        thetaC = atan2(cams(i).R(3, 1), cams(i).R(3, 3));
+        rel = mod(theta - thetaC + pi, 2 * pi) - pi;
+        b = floor((thetaC + min(rel) + pi) / binW):floor((thetaC + max(rel) + pi) / binW);
+        covered(mod(b, nBins) + 1) = true;
+    end
+
+    if all(covered) || ~any(covered) || ~(covered(1) && covered(end))
+        return
+    end
+
+    % Widest circular run of uncovered bins (bin 1 is covered: no wrap-around)
+    d = diff([false, ~covered, false]);
+    runStart = find(d == 1); runEnd = find(d == -1) - 1;
+    [~, k] = max(runEnd - runStart);
+    gapCentre = (runStart(k) + runEnd(k) - 1) / 2 * binW + binW / 2 - pi;
+
+    % New azimuth = old azimuth + a, with gapCentre + a = pi
+    a = pi - gapCentre;
+    Ry = [cos(a), 0, sin(a); 0, 1, 0; -sin(a), 0, cos(a)];
+
+    for i = 1:numel(cams)
+        cams(i).R = cams(i).R * Ry';
+    end
+
+end
+
+function [thetaMin, thetaMax] = padAzimuth(thetaMin, thetaMax, margin)
+    % PADAZIMUTH Add a margin to the azimuth range, up to one full turn.
+    %   [thetaMin, thetaMax] = padAzimuth(thetaMin, thetaMax, margin) widens the
+    %   range by margin (a fraction of it) on both sides. A range over 360 deg
+    %   would show the same scene, and its image boxes, at both canvas ends.
+    %
+    % Inputs:
+    %   thetaMin, thetaMax - azimuth bounds (radians)
+    %   margin             - margin as a fraction of the range
+    %
+    % Outputs:
+    %   thetaMin, thetaMax - padded azimuth bounds (radians)
+
+    arguments
+        thetaMin (1, 1) {mustBeNumeric, mustBeFinite}
+        thetaMax (1, 1) {mustBeNumeric, mustBeFinite}
+        margin (1, 1) {mustBeNumeric, mustBeFinite}
+    end
+
+    mid = (thetaMin + thetaMax) / 2;
+    span = min((thetaMax - thetaMin) * (1 + 2 * margin), 2 * pi);
+    thetaMin = mid - span / 2; thetaMax = mid + span / 2;
+end
+
 function [thetaMin, thetaMax, heightMin, heightMax] = cylindricalBounds(cams, imgSize)
     % CYLINDRICALBOUNDS Compute cylindrical bounds (theta,h) over all cameras.
     %   [thetaMin, thetaMax, heightMin, heightMax] = cylindricalBounds(cams, imgSize)
@@ -2058,6 +1875,116 @@ function [thetaMin, thetaMax, phiMin, phiMax] = sphericalBounds(cams, imgSize)
         phiMin = min(phiMin, min(phi)); phiMax = max(phiMax, max(phi));
     end
 
+end
+
+function [isWide, spanDeg] = exceedsPlane(cams, imgSize)
+    % EXCEEDSPLANE Check whether a panorama is too wide for a planar projection.
+    %   [isWide, spanDeg] = exceedsPlane(cams, imgSize) is true when the images
+    %   cover 180 deg or more of azimuth and also do not fit in front of the
+    %   mean viewing direction. The second test keeps narrow panoramas that
+    %   look steeply up or down, whose azimuth range is large near the pole.
+    %
+    % Inputs:
+    %   cams    - struct array of camera parameters (K, R world-to-camera)
+    %   imgSize - Nx3 array of per-image sizes
+    %
+    % Outputs:
+    %   isWide  - true when no planar view can show the whole panorama
+    %   spanDeg - horizontal span (degrees)
+
+    arguments
+        cams struct
+        imgSize (:, 3) {mustBeNumeric}
+    end
+
+    % Bounds must not wrap at +/-180 deg
+    [thetaMin, thetaMax] = sphericalBounds(moveSeamToGap(cams, imgSize), imgSize);
+    spanDeg = rad2deg(thetaMax - thetaMin);
+    isWide = false;
+    if spanDeg < 180, return, end
+
+    meanAxis = zeros(3, 1);
+
+    for i = 1:numel(cams)
+        meanAxis = meanAxis + cams(i).R(3, :)';
+    end
+
+    % An image is in front of the plane when all four corners are
+    for i = 1:numel(cams)
+        H = imgSize(i, 1); W = imgSize(i, 2);
+        rayW = cams(i).R' * (cams(i).K \ [1 W W 1; 1 1 H H; 1 1 1 1]);
+        isWide = isWide || any(meanAxis' * rayW <= 0);
+    end
+
+end
+
+function Rview = centeredView(cams, imgSize, Rfallback)
+    % CENTEREDVIEW Level view rotation towards the middle of the panorama.
+    %   Rview = centeredView(cams, imgSize, Rfallback) returns the world->view
+    %   rotation whose optical axis bisects the azimuth and elevation ranges
+    %   covered by the images. The rectilinear stretch grows as 1/cos(angle)^2
+    %   away from the axis, so equal angles on both sides give the smallest
+    %   worst-case stretch. The view has no roll (world Y stays vertical).
+    %
+    %   A panorama of 180 deg or more does not fit on a plane from any
+    %   direction; Rfallback is returned in that case.
+    %
+    % Inputs:
+    %   cams      - struct array of camera parameters (K, R world-to-camera)
+    %   imgSize   - Nx3 array of per-image sizes
+    %   Rfallback - 3x3 rotation used for panoramas of 180 deg or more
+    %
+    % Output:
+    %   Rview     - 3x3 world->view rotation
+
+    arguments
+        cams struct
+        imgSize (:, 3) {mustBeNumeric}
+        Rfallback (3, 3) {mustBeNumeric, mustBeFinite}
+    end
+
+    % Bounds must not wrap at +/-180 deg. The returned view is expressed in the
+    % original world frame: undo the azimuth shift through the first camera.
+    shifted = moveSeamToGap(cams, imgSize);
+    [thetaMin, thetaMax, phiMin, phiMax] = sphericalBounds(shifted, imgSize);
+
+    if thetaMax - thetaMin >= pi
+        Rview = Rfallback;
+        return
+    end
+
+    t = (thetaMin + thetaMax) / 2; p = (phiMin + phiMax) / 2;
+    Rview = [cos(t), 0, -sin(t); ...
+                 -sin(p) * sin(t), cos(p), -sin(p) * cos(t); ...
+                 cos(p) * sin(t), sin(p), cos(p) * cos(t)];
+    Rview = Rview * shifted(1).R' * cams(1).R;
+end
+
+function [hMin, hMax] = viewHeight(cams, imgSize, Rview)
+    % VIEWHEIGHT Scene height range around a view, without planar stretch.
+    %   [hMin, hMax] = viewHeight(cams, imgSize, Rview) returns the cylindrical
+    %   height range (tangent of the elevation) in the frame of the view. On
+    %   the optical axis it equals the planar coordinate v.
+    %
+    % Inputs:
+    %   cams    - struct array of camera parameters (K, R world-to-camera)
+    %   imgSize - Nx3 array of per-image sizes
+    %   Rview   - 3x3 world->view rotation
+    %
+    % Outputs:
+    %   hMin, hMax - height bounds (normalized plane units)
+
+    arguments
+        cams struct
+        imgSize (:, 3) {mustBeNumeric}
+        Rview (3, 3) {mustBeNumeric, mustBeFinite}
+    end
+
+    for i = 1:numel(cams)
+        cams(i).R = cams(i).R * Rview';
+    end
+
+    [~, ~, hMin, hMax] = cylindricalBounds(cams, imgSize);
 end
 
 function [uMin, uMax, vMin, vMax] = planarBounds( ...
