@@ -34,7 +34,9 @@ Please use the `main.m` to run the program. Change the `folderPath      = '../..
 Features can be matched in two ways:
 
 * Pairwise (`input.matchFeaturesPairwise = 1`, default): matches the images pair by pair and needs no extra files.
-* Global (`input.matchFeaturesPairwise = 0`): matches the features of all images together, as in AutoStitch. `input.k` applies only to this mode. It uses a compiled MEX file for 64-bit Windows, which needs `opencv_world4120.dll`. The DLL is not part of this repository: get it from the Windows release of [OpenCV 4.12.0](https://github.com/opencv/opencv/releases/tag/4.12.0) and copy it to `Procedural Program/mex`.
+* Global (`input.matchFeaturesPairwise = 0`): matches the features of all images together, as in AutoStitch. `input.k` applies only to this mode. It uses a compiled MEX file for 64-bit Windows, which needs `opencv_world4120.dll`. The DLL (about 61 MB, from [OpenCV 4.12.0](https://github.com/opencv/opencv/releases/tag/4.12.0)) is in `Procedural Program/mex` and is stored with [Git LFS](https://git-lfs.com):
+  * Cloning: install Git LFS before you clone. In an existing clone, run `git lfs install` and then `git lfs pull`.
+  * Downloading a ZIP file: the ZIP contains only a small placeholder (about 130 bytes) instead of the DLL. Download `opencv_world4120.dll` from the assets of [release 3.2.3](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch-MATLAB/releases/tag/3.2.3) and replace the placeholder in `Procedural Program/mex`.
 
 Below is the full list of the input variables. Change the hyper parameters accordingly if needed. But it is not required though.
 
@@ -215,6 +217,7 @@ Below are some samples from the datasets. There are 150+ `panorama` or `image st
 
 ## Version history
 
+* [AutoPanoStitch release 3.2.3](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch-MATLAB/releases/tag/3.2.3): Added `opencv_world4120.dll`, which global feature matching needs on 64-bit Windows, to the repository (with Git LFS) and to the release assets. No code changes.
 * [AutoPanoStitch release 3.2.2](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch-MATLAB/releases/tag/3.2.2): Changed the thumbnail image on the MATLAB File Exchange page. No code changes.
 * [AutoPanoStitch release 3.2.1](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch-MATLAB/releases/tag/3.2.1): Documentation only, no code changes. Updated the MATLAB File Exchange title and link, corrected the list of feature detectors, and noted the MATLAB release used for testing.
 * [AutoPanoStitch release 3.2.0](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch-MATLAB/releases/tag/3.2.0):

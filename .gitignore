@@ -19,6 +19,7 @@ node_modules
 *.PDF
 *.asv
 *.dll
+!Procedural Program/mex/opencv_world4120.dll
 
 # Ignore files
 scrachPaper.m
