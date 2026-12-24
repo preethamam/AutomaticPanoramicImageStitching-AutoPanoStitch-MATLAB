@@ -16,24 +16,24 @@ function [tform, inlierIdx, isFound] = estimateTransformationMLESAC(points1, poi
     %   points1            - M-by-2 array of [x y] coordinates in image 1.
     %   points2            - M-by-2 array of [x y] coordinates in image 2 (matched to points1).
     %   transformationType - Char/string: 'translation' | 'rigid' | 'similarity' | 'affine' | 'projective'.
-    %   input              - Optional struct overriding defaults. Common fields:
-    %                        • maxDistance (scalar)           - Inlier threshold (pixels).
-    %                        • inliersConfidence (0-1)        - Desired confidence.
-    %                        • maxIter (integer)              - Max MLESAC iterations.
-    %                        • maxSkipTrials (integer)        - Max invalid-model skips.
-    %                        • recomputeFromInliers (logical) - Refit model on inliers.
+    %   input              - Optional struct overriding defaults, with the fields:
+    %                        • maxDistance (scalar)        - Inlier threshold (pixels, default 2).
+    %                        • inliersConfidence (0-100)   - Desired confidence (%, default 99.9).
+    %                        • maxIter (integer)           - Max MLESAC iterations (default 1000).
     %
     % Outputs
-    %   tform     - 3-by-3 homogeneous transform matrix (double/single) for the chosen model.
+    %   tform     - 3-by-3 homogeneous transform matrix, maps points1 to points2;
+    %               [] if no valid model was found.
     %   inlierIdx - M-by-1 logical vector, true where matches are deemed inliers.
     %   isFound   - Logical flag indicating a valid model was found.
     %
     % Notes
-    %   - When 'input' is omitted, reasonable defaults are used.
-    %   - For 'rigid' and 'similarity', the transform is encoded as a 3x3 matrix.
-    %   - The minimal sample size depends on the model (e.g., 4 for projective).
+    %   - The final model is always refitted to all inliers.
+    %   - At most 10000 invalid models are skipped.
+    %   - The minimal sample size depends on the model: 1 (translation),
+    %     2 (rigid/similarity), 3 (affine), 4 (projective).
     %
-    % See also: estimateGeometricTransform2D, ransac, fitgeotrans
+    % See also: estimateTransformationRANSAC, imageMatching, estgeotform2d
 
     arguments
         points1 (:, 2) double
@@ -69,7 +69,7 @@ function [tform, inlierIdx, isFound] = estimateTransformationMLESAC(points1, poi
         mlesacParams.maxNumTrials = params.maxIterations;
     end
 
-    % Always inherit these defaults unless explicitly desired otherwise
+    % Fixed settings, not read from input
     mlesacParams.maxSkipTrials = params.maxSkipTrials;
     mlesacParams.recomputeModelFromInliers = params.recomputeFromInliers;
 
@@ -104,7 +104,7 @@ function [isFound, bestModelParams, inliers, reachedMaxSkipTrials] = mlesac( ...
     %MLESAC Robust model fitting via Maximum Likelihood Estimation SAmple Consensus.
     %
     % Syntax
-    %   [isFound, bestModelParams, inliers, reachedMaxSkipTrials] = mlesac(allPoints, params, funcs)
+    %   [isFound, bestModelParams, inliers, reachedMaxSkipTrials] = mlesac(allPoints, params, funcs, varargin)
     %
     % Description
     %   Iteratively samples minimal sets, fits candidate models, and evaluates
@@ -121,7 +121,7 @@ function [isFound, bestModelParams, inliers, reachedMaxSkipTrials] = mlesac( ...
     %
     % Outputs
     %   isFound              - True if a valid model was found with sufficient inliers.
-    %   bestModelParams      - Best model parameters (e.g., 3x3 transform) or model selection.
+    %   bestModelParams      - Best model parameters (e.g., 3x3 transform).
     %   inliers              - M-by-1 logical vector of inlier flags.
     %   reachedMaxSkipTrials - True if the algorithm aborted due to too many invalid models.
     %
@@ -129,30 +129,8 @@ function [isFound, bestModelParams, inliers, reachedMaxSkipTrials] = mlesac( ...
     %   P. H. S. Torr and A. Zisserman, "MLESAC: A New Robust Estimator with
     %   Application to Estimating Image Geometry," Computer Vision and Image
     %   Understanding, 2000.
-    % MSAC M-estimator SAmple Consensus (MSAC) algorithm that is used for point
-    % cloud model fitting. allPoints must be an M-by-N matrix, where each point
-    % is a row vector.
-    %
-    % allPoints - M-by-2 or M-by-2-by-2 array of [x y] coordinates
-    %
-    % params    - struct containing the following fields:
-    %               sampleSize
-    %               maxDistance
-    %               confidence
-    %               maxNumTrials
-    %
-    % funcs     - struct containing the following function handles
-    %               fitFunc
-    %               evalFunc
-    %               checkFunc
 
     % Copyright 2015-2022 The MathWorks, Inc.
-    %
-    % References:
-    % ----------
-    %   P. H. S. Torr and A. Zisserman, "MLESAC: A New Robust Estimator with
-    %   Application to Estimating Image Geometry," Computer Vision and Image
-    %   Understanding, 2000.
 
     arguments
         allPoints (:, :, :) {mustBeFloat}
@@ -185,6 +163,7 @@ function [isFound, bestModelParams, inliers, reachedMaxSkipTrials] = mlesac( ...
     reachedMaxSkipTrials = false;
 
     bestInliers = false(numPts, 1);
+    bestModelParams = []; % stays empty if no valid model is found
 
     while idxTrial <= numTrials && skipTrials < maxSkipTrials
         % Random selection without replacement
@@ -270,7 +249,7 @@ function [modelOut, distances, sumDistances] = evaluateModel(evalFunc, modelIn, 
     %EVALUATEMODEL Evaluate candidate model with truncated loss and optional selection.
     %
     % Syntax
-    %   [modelOut, distances, sumDistances] = evaluateModel(evalFunc, modelIn, allPoints, threshold)
+    %   [modelOut, distances, sumDistances] = evaluateModel(evalFunc, modelIn, allPoints, threshold, varargin)
     %
     % Description
     %   Computes point-wise residuals using evalFunc, truncates them at the given
@@ -537,7 +516,6 @@ function T = estimateTranslation(points)
     %
     % Output
     %   T      - 3-by-3 translation transform matrix.
-    % Function that computes translation in 2-D between two sets of matched points.
 
     arguments
         points (:, 2, 2) double
@@ -618,7 +596,7 @@ function [samples1, samples2, normMatrix1, normMatrix2] = normalizePoints(points
     %NORMALIZEPOINTS Normalize matched point sets for numerically stable DLT.
     %
     % Syntax
-    %   [samples1, samples2, T1, T2] = normalizePoints(points, classToUse)
+    %   [samples1, samples2, normMatrix1, normMatrix2] = normalizePoints(points, classToUse)
     %
     % Inputs
     %   points     - M-by-2-by-2 matched points array.
@@ -660,7 +638,6 @@ function [normPoints, T, Tinv] = normalizePointsHartleyZisserman(p, numDims, out
     %   normPoints  - Normalized points (homogeneous if p is homogeneous).
     %   T           - (D+1)-by-(D+1) normalization matrix such that mean distance = sqrt(D).
     %   Tinv        - Inverse normalization matrix.
-    % strip off the homogeneous coordinate
 
     arguments
         p double
@@ -668,6 +645,7 @@ function [normPoints, T, Tinv] = normalizePointsHartleyZisserman(p, numDims, out
         outputClass {mustBeTextScalar}
     end
 
+    % strip off the homogeneous coordinate
     points = p(1:numDims, :);
 
     % compute centroid
@@ -716,7 +694,7 @@ function tform = denormalizeTform(tform, normMatrix1, normMatrix2)
     %DENORMALIZETFORM Undo point normalization for a transform matrix.
     %
     % Syntax
-    %   tform = denormalizeTform(tform, T1, T2)
+    %   tform = denormalizeTform(tform, normMatrix1, normMatrix2)
     %
     % Inputs
     %   tform      - 3-by-3 transform estimated in the normalized space.
@@ -770,7 +748,6 @@ function params = setDefaultParams(params)
     % Output
     %   params - Struct with fields set: maxIterations, confidence, maxDistance,
     %            maxSkipTrials, recomputeFromInliers.
-    % Set default parameters if not provided
 
     arguments
         params (1, 1) struct
@@ -781,7 +758,7 @@ function params = setDefaultParams(params)
     end
 
     if ~isfield(params, 'confidence')
-        params.confidence = 0.999;
+        params.confidence = 99.9; % percent
     end
 
     if ~isfield(params, 'maxDistance')

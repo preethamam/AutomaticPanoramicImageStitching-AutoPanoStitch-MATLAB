@@ -1,58 +1,53 @@
 function [bundlerTformsAll, finalrefIdxsAll, panoIndices, concomps, panaromaCCs, connCompsNumber] = recognizePanoramas(input, ...
         numMatchesAll, matchesAll, keypointsAll, imageSizesAll, initialTformsAll, ...
         numMatchesG, concomps, ccBinSizes)
-    %RECOGNIZEPANORAMAS Identify panorama groups and refine transforms by bundle adjustment.
+    %RECOGNIZEPANORAMAS Run bundle adjustment on each panorama of an image set.
     %
     % Syntax
     %   [bundlerTformsAll, finalrefIdxsAll, panoIndices, concomps, panaromaCCs, connCompsNumber] = ...
-    %       recognizePanoramas(input, numMatches, matchesAll, keypointsAll, imageSizesAll, initialTformsAll, ...
+    %       recognizePanoramas(input, numMatchesAll, matchesAll, keypointsAll, imageSizesAll, initialTformsAll, ...
     %                          numMatchesG, concomps, ccBinSizes)
     %
     % Description
-    %   Given feature-match information across a set of images, this function:
-    %     1) Builds a graph whose nodes are images and edges exist when there are
-    %        matches (encoded in numMatches).
-    %     2) Finds connected components (candidate panoramas).
-    %     3) For each component with more than one image, runs Levenberg–Marquardt
-    %        bundle adjustment (bundleAdjustmentLM) to refine transforms starting
-    %        from initialTformsAll. Single-image components are detected and skipped.
+    %   Each connected component of the match graph is one panorama. The components
+    %   come from imageMatching. For every component with more than one image, this
+    %   function selects the matches of its images and refines the cameras with
+    %   bundleAdjustmentRKfFast. Components with a single image are skipped.
     %
     % Inputs
-    %   input            - Struct of algorithm parameters used by bundleAdjustmentLM.
-    %                      Expected fields: maxIterLM, lambda, sigmaHuber, verboseLM.
-    %   numMatchesAll    - N-by-N upper-triangular (or symmetric) numeric matrix with
-    %                      the number of inlier matches between image i and j. Only
-    %                      the upper triangle is interpreted when constructing the graph.
-    %   matchesAll       - N-by-N cell array of match information for each image pair.
-    %   keypointsAll     - N-by-1 cell array of keypoint sets per image.
-    %   imageSizesAll    - N-by-2 array of image sizes as [height width] (rows, cols).
-    %   initialTformsAll - N-by-N cell array of initial geometric transforms between
-    %                      image pairs (e.g., projective2d/affine2d or compatible structs).
-    %   numMatchesG      - graph object of the image matches (used for display).
+    %   input            - Struct with the fields:
+    %                        maxIterLM, lambda, sigmaHuber, verboseLM, MaxMatches,
+    %                        residualOneDirection, cameraMotion - options of
+    %                          bundleAdjustmentRKfFast
+    %                        focalEstimateMethod, verboseInitRKf - options of
+    %                          initializeCameraMatrices
+    %                        showAdjacencyGraph - true: plot the match counts and graph
+    %   numMatchesAll    - N-by-N upper-triangular matrix of inlier match counts.
+    %   matchesAll       - N-by-N cell array; for i<j, {i,j} is M-by-2 inlier matches
+    %                      [index_i index_j].
+    %   keypointsAll     - Cell vector with the N keypoint arrays, rows [x y].
+    %   imageSizesAll    - N-by-3 array of [height width channels].
+    %   initialTformsAll - N-by-N cell array of 3-by-3 transforms; {i,j} maps image j
+    %                      to image i.
+    %   numMatchesG      - Graph of the image matches (used for display).
     %   concomps         - 1-by-N connected component label of each image.
     %   ccBinSizes       - Number of images in each connected component.
     %
     % Outputs
-    %   bundlerTformsAll - C-by-1 cell array; for each multi-image component, the
-    %                      refined transforms returned by bundleAdjustmentLM.
-    %   finalrefIdxsAll  - C-by-1 numeric array of reference image indices selected by
-    %                      bundle adjustment for each multi-image component.
-    %   panoIndices      - C-by-1 cell array; each cell lists the absolute image indices
-    %                      that belong to that panorama component.
-    %   concomps         - 1-by-N vector assigning each image to a connected component label.
-    %   panaromaCCs      - Indices of connected components that contain more than one image.
-    %   connCompsNumber  - Total number of connected components (including singletons).
+    %   bundlerTformsAll - Cell array; {c} is the camera struct array of component c
+    %                      (see bundleAdjustmentRKfFast).
+    %   finalrefIdxsAll  - Reference image of each component, as an index into the
+    %                      images of that component (panoIndices{c}).
+    %   panoIndices      - Cell array; {c} lists the image indices of component c.
+    %   concomps         - Same as the input.
+    %   panaromaCCs      - Labels of the components with more than one image.
+    %   connCompsNumber  - Number of connected components, single images included.
     %
     % Notes
-    %   - The graph is built using graph(numMatches, 'upper'), treating numMatches as
-    %     an upper-triangular adjacency.
-    %   - Single-image components are reported via concomps but are skipped during
-    %     bundle adjustment.
-    %   - Implementation detail: arrays sized by the number of multi-image components
-    %     should be indexed using the component list rather than the raw component
-    %     labels to avoid gaps.
+    %   - The first three outputs are indexed by component label. Single-image
+    %     components before the last panorama have empty cells and reference 0.
     %
-    % See also: graph, conncomp, bundleAdjustmentLM
+    % See also: imageMatching, bundleAdjustmentRKfFast, straightening
 
     arguments
         input (1, 1) struct
@@ -71,19 +66,19 @@ function [bundlerTformsAll, finalrefIdxsAll, panoIndices, concomps, panaromaCCs,
 
     % Image matches check
     if sum(sum(numMatchesAll)) == 0
-        warning('No images matched.\n')
+        warning('No images matched.')
     end
 
     if size(numMatchesAll, 2) ~= N
-        error('recognizePanoramas:SquareMatches', 'numMatches must be a square N-by-N matrix.');
+        error('recognizePanoramas:SquareMatches', 'numMatchesAll must be a square N-by-N matrix.');
     end
 
     if ~isequal(size(matchesAll), [N N])
-        error('recognizePanoramas:SizeMismatch', 'matchesAll must be N-by-N cells consistent with numMatches.');
+        error('recognizePanoramas:SizeMismatch', 'matchesAll must be N-by-N cells consistent with numMatchesAll.');
     end
 
     if ~isequal(size(initialTformsAll), [N N])
-        error('recognizePanoramas:SizeMismatch', 'initialTformsAll must be N-by-N cells consistent with numMatches.');
+        error('recognizePanoramas:SizeMismatch', 'initialTformsAll must be N-by-N cells consistent with numMatchesAll.');
     end
 
     if ~(isvector(keypointsAll) && numel(keypointsAll) == N)
@@ -91,7 +86,7 @@ function [bundlerTformsAll, finalrefIdxsAll, panoIndices, concomps, panaromaCCs,
     end
 
     if size(imageSizesAll, 1) ~= N || size(imageSizesAll, 2) ~= 3
-        error('recognizePanoramas:ImageSizesSize', 'imageSizesAll must be N-by-2 [height width pixels].');
+        error('recognizePanoramas:ImageSizesSize', 'imageSizesAll must be N-by-3 [height width channels].');
     end
 
     % Validate required fields in input struct
@@ -119,7 +114,7 @@ function [bundlerTformsAll, finalrefIdxsAll, panoIndices, concomps, panaromaCCs,
         error('recognizePanoramas:InvalidVerbose', 'input.verboseLM must be a logical scalar.');
     end
 
-    % Find connected components of image matches
+    % Components with any image, and with more than one image
     panaromaCCsAll = find(ccBinSizes >= 1);
     panaromaCCs = find(ccBinSizes > 1);
     connCompsNumber = numel(panaromaCCsAll);
@@ -156,8 +151,8 @@ function [bundlerTformsAll, finalrefIdxsAll, panoIndices, concomps, panaromaCCs,
         % Store panorama image indices
         panoIndices{i} = idxs;
 
-        % Get sub-matches keypoints, image sizes, matcehd and initial
-        % transformation matrices
+        % Get the keypoints, image sizes, matches and initial transformation
+        % matrices of these images
         keypoints = keypointsAll(idxs);
         imageSizes = imageSizesAll(idxs, :);
         matches = matchesAll(idxs, idxs);
@@ -171,11 +166,11 @@ function [bundlerTformsAll, finalrefIdxsAll, panoIndices, concomps, panaromaCCs,
             'SigmaHuber', input.sigmaHuber, 'Verbose', input.verboseLM, ...
             'OneDirection', input.residualOneDirection, ...
             'MaxMatches', input.MaxMatches,...
-            'AutoPlanar', input.AutoPlanar);
+            'CameraMotion', input.cameraMotion);
 
         fprintf('Final alignment (Bundle adjustment): %f seconds\n', toc(BAtic));
 
-        % Store panoramas R, K and f and reference indexes
+        % Store the cameras and the reference index
         bundlerTformsAll{i} = bundlerTforms;
         finalrefIdxsAll(i) = finalrefIdxs;
     end
@@ -183,7 +178,7 @@ function [bundlerTformsAll, finalrefIdxsAll, panoIndices, concomps, panaromaCCs,
 end
 
 function showAdjacencyGraphs(numMatchesAll, numMatchesG)
-    % showAdjacencyGraphs  Display adjacency matrix and corresponding graph.
+    % SHOWADJACENCYGRAPHS Display adjacency matrix and corresponding graph.
     %
     %   showAdjacencyGraphs(numMatchesAll, numMatchesG) displays two figures:
     %     - an image of the adjacency/match-count matrix `numMatchesAll` using

@@ -7,7 +7,7 @@ function [G, info] = bundleAdjustmentHFast(input, pairs, N, seed, varargin)
     %   G = bundleAdjustmentHFast(input, pairs, N, seed, 'Name', Value, ...)
     %   [G, info] = bundleAdjustmentHFast(...)
     %
-    % Drop-in replacement for bundleAdjustmentH (same inputs and output).
+    % bundleAdjustmentRKfFast uses it for flat scenes.
     %
     % WHAT FOLLOWS SECTION 4 OF THE PAPER
     %   - Residuals in image coordinates (Eq. 14-15):
@@ -22,27 +22,29 @@ function [G, info] = bundleAdjustmentHFast(input, pairs, N, seed, varargin)
     %   - Levenberg-Marquardt with prior-covariance damping (Eq. 18):
     %         (J'J + lambda * Cp^-1) * Phi = -J'r
     %   - With 'Incremental' true (the default is false: one joint adjustment
-    %     of all images), images are added incrementally: seed first, then the image with the most
-    %     matches to the images already adjusted. Each new image starts from its
-    %     chained initial homography (G0); all adjusted images are re-optimized
-    %     after each addition.
+    %     of all images), images are added incrementally: seed first, then the
+    %     image with the most matches to the images already adjusted. All
+    %     adjusted images are re-optimized after each addition.
     %   - Analytic Jacobians via the chain rule, using a local (multiplicative)
     %     update of each image's homography.
     %
     % WHAT DOES NOT FOLLOW THE PAPER (the paper has only a rotation model)
-    %   - Parameters: per image, 8 (projective), 6 (affine) or 4 (similarity)
-    %     homography parameters, instead of 3 rotation angles + focal length.
+    %   - Parameters: per image, 8 (projective), 6 (affine), 4 (similarity) or
+    %     2 (translation) homography parameters, instead of 3 rotation angles
+    %     and a focal length.
     %   - Prior standard deviations for those parameters (they have no
     %     counterpart in the paper; chosen by analogy with sigma_theta = pi/16):
     %         linear terms (scale/rotation/shear): PriorSigma
     %         translation: PriorSigma * s pixels
     %         perspective (H31, H32): PriorSigma / s
     %     where s is the median image size (max(height, width)).
-    %   - Optional affine / similarity models to limit scale and perspective
-    %     drift on flat translational scans.
+    %   - Optional affine / similarity / translation models to limit scale and
+    %     perspective drift on flat translational scans. They start from fits to
+    %     the matches of each pair, not from G0: a chain of homographies can
+    %     drift so far that no simpler model fits it.
     %
     % INPUTS
-    %   input : unused (kept for compatibility with bundleAdjustmentH)
+    %   input : unused
     %   pairs : 1xE struct with fields .i, .j (image indices), .Ui, .Uj (Kx2
     %           matched pixel coordinates [x y]), optional .w (Kx1 weights)
     %   N     : number of images
@@ -52,7 +54,8 @@ function [G, info] = bundleAdjustmentHFast(input, pairs, N, seed, varargin)
     %   'G0'                : 1xN cell of initial image-to-canvas homographies
     %                         (required)
     %   'ImageSizes'        : Nx2 or Nx3 [height width (channels)]
-    %   'Model'             : 'projective' (default) | 'affine' | 'similarity'
+    %   'Model'             : 'projective' (default) | 'affine' | 'similarity' |
+    %                         'translation'
     %   'OneDirection'      : true (default, residuals in image i only) | false (both images, paper)
     %   'Huber'             : Huber sigma in pixels (default 2; 0 or Inf = plain least squares)
     %   'MaxIters'          : LM iterations for the final full adjustment (default 50)
@@ -70,7 +73,8 @@ function [G, info] = bundleAdjustmentHFast(input, pairs, N, seed, varargin)
     %
     % OUTPUTS
     %   G    : 1xN cell of refined homographies, normalized so H(3,3) = 1.
-    %          G{seed} = eye(3). Images not connected to the seed keep G0.
+    %          G{seed} = eye(3). Images not connected to the seed keep G0,
+    %          expressed relative to the seed.
     %   info : struct with fields cost0, cost, rmse0, rmse, iters, time, order, model
 
     arguments
@@ -114,21 +118,14 @@ function [G, info] = bundleAdjustmentHFast(input, pairs, N, seed, varargin)
     % ---- Model: basis of the local update and its prior sigmas ----------
     [B, sig] = modelBasis(opts.Model, opts.PriorSigma, s);
 
-    if ~strcmp(opts.Model, 'projective')
-        for i = 1:N
-            if i == seed, continue; end
-            Gst(:, :, i) = fitModel(Gst(:, :, i), sizes(i, :), opts.Model);
-        end
-    end
-
-    % ---- Subsample matches (same deterministic subsets as bundleAdjustmentH)
+    % ---- Subsample matches (the same subset in every run) ----------------
     for e = 1:numel(pairs)
         M = size(pairs(e).Ui, 1);
         hasW = isfield(pairs, 'w') && ~isempty(pairs(e).w);
 
         if M > opts.MaxMatches
             [pairs(e).Ui, pairs(e).Uj, idx] = subsampleMatches(double(pairs(e).Ui), double(pairs(e).Uj), ...
-                pairs(e).i, pairs(e).j, sizes(pairs(e).i, :), sizes(pairs(e).j, :), opts);
+                pairs(e).i, pairs(e).j, sizes(pairs(e).i, :), opts);
 
             if hasW, pairs(e).w = pairs(e).w(idx); end
         end
@@ -150,6 +147,11 @@ function [G, info] = bundleAdjustmentHFast(input, pairs, N, seed, varargin)
 
     % ---- Image order: seed, then most matches to the adjusted set ---------
     order = addOrder(pairs, N, seed);
+
+    if ~strcmp(opts.Model, 'projective')
+        Gst = chainPairFits(Gst, pairs, order, opts.Model);
+    end
+
     [cost0, rmse0] = costOf(Gst, obs, true(1, numel(obs.a)), delta);
 
     if opts.Verbose
@@ -691,12 +693,12 @@ function [B, sig] = modelBasis(model, sp, s)
     %   [B, sig] = modelBasis(model, sp, s)
     %
     % Inputs
-    %   model - 'projective' | 'affine' | 'similarity'
+    %   model - 'projective' | 'affine' | 'similarity' | 'translation'
     %   sp    - prior standard deviation of the linear terms
     %   s     - typical image size in pixels
     %
     % Outputs
-    %   B   - 3x3xP basis matrices (P = 8, 6 or 4)
+    %   B   - 3x3xP basis matrices (P = 8, 6, 4 or 2)
     %   sig - 1xP prior standard deviations
 
     arguments
@@ -717,45 +719,90 @@ function [B, sig] = modelBasis(model, sp, s)
         case 'similarity'
             B = cat(3, E(1,1) + E(2,2), E(2,1) - E(1,2), E(1,3), E(2,3));
             sig = [sp, sp, sp * s, sp * s];
+        case 'translation'
+            B = cat(3, E(1,3), E(2,3));
+            sig = [sp * s, sp * s];
         otherwise
-            error('bundleAdjustmentHFast:Model', 'Model must be ''projective'', ''affine'' or ''similarity''.');
+            error('bundleAdjustmentHFast:Model', 'Model must be ''projective'', ''affine'', ''similarity'' or ''translation''.');
     end
 
 end
 
-function H = fitModel(H, sz, model)
-    % FITMODEL Least-squares affine or similarity fit to a homography.
-    %   H = fitModel(H, sz, model)
-    %   The fit is made over the image (corners, edge midpoints and center).
+function Gst = chainPairFits(Gst, pairs, order, model)
+    % CHAINPAIRFITS Initial transforms chained from fits to the image pairs.
+    %   Gst = chainPairFits(Gst, pairs, order, model)
+    %   Each image is attached to the image before it in the order with which it
+    %   shares the most matches.
     %
     % Inputs
-    %   H     - 3x3 homography
-    %   sz    - [height width] of the image
-    %   model - 'affine' | 'similarity'
+    %   Gst   - 3x3xN image-to-canvas homographies; the first image of the order
+    %           keeps its homography, the others in the order are replaced
+    %   pairs - struct array with fields i, j, Ui, Uj
+    %   order - image indices from addOrder, seed first
+    %   model - 'affine' | 'similarity' | 'translation'
+    %
+    % Outputs
+    %   Gst - 3x3xN transforms of the requested model
+
+    arguments
+        Gst (3, 3, :) double
+        pairs (1, :) struct
+        order (1, :) double {mustBeInteger, mustBePositive}
+        model (1, :) char {mustBeMember(model, {'affine', 'similarity', 'translation'})}
+    end
+
+    numPts = arrayfun(@(p) size(p.Ui, 1), pairs);
+
+    for k = 2:numel(order)
+        new = order(k); placed = order(1:k - 1);
+        links = ([pairs.i] == new & ismember([pairs.j], placed)) | ...
+            ([pairs.j] == new & ismember([pairs.i], placed));
+        [~, e] = max(numPts .* links);
+
+        if pairs(e).i == new
+            T = fitModel(double(pairs(e).Ui), double(pairs(e).Uj), model);
+            Gst(:, :, new) = Gst(:, :, pairs(e).j) * T;
+        else
+            T = fitModel(double(pairs(e).Uj), double(pairs(e).Ui), model);
+            Gst(:, :, new) = Gst(:, :, pairs(e).i) * T;
+        end
+
+    end
+
+end
+
+function H = fitModel(u, X, model)
+    % FITMODEL Least-squares affine, similarity or translation between points.
+    %   H = fitModel(u, X, model)
+    %
+    % Inputs
+    %   u     - Mx2 points [x y]
+    %   X     - Mx2 points [x y] that u is mapped to
+    %   model - 'affine' | 'similarity' | 'translation'
     %
     % Outputs
     %   H - 3x3 matrix of the requested model
 
     arguments
-        H (3, 3) double
-        sz (1, 2) double {mustBeFinite, mustBePositive}
-        model (1, :) char {mustBeMember(model, {'affine', 'similarity'})}
+        u (:, 2) double {mustBeFinite}
+        X (:, 2) double {mustBeFinite}
+        model (1, :) char {mustBeMember(model, {'affine', 'similarity', 'translation'})}
     end
 
-    h = sz(1); w = sz(2);
-    [xx, yy] = meshgrid([1, w / 2, w], [1, h / 2, h]);
-    u = [xx(:), yy(:)];
-    X = H * [u'; ones(1, 9)]; X = (X(1:2, :) ./ X(3, :))';
+    M = size(u, 1);
 
-    if strcmp(model, 'affine')
-        T = [u, ones(9, 1)] \ X;              % 3x2
-        H = [T'; 0 0 1];
-    else
-        % X = a*x - b*y + tx ; Y = b*x + a*y + ty
-        Aq = [u(:, 1), -u(:, 2), ones(9, 1), zeros(9, 1);
-              u(:, 2),  u(:, 1), zeros(9, 1), ones(9, 1)];
-        q = Aq \ [X(:, 1); X(:, 2)];
-        H = [q(1), -q(2), q(3); q(2), q(1), q(4); 0 0 1];
+    switch model
+        case 'affine'
+            T = [u, ones(M, 1)] \ X;              % 3x2
+            H = [T'; 0 0 1];
+        case 'similarity'
+            % X = a*x - b*y + tx ; Y = b*x + a*y + ty
+            Aq = [u(:, 1), -u(:, 2), ones(M, 1), zeros(M, 1);
+                  u(:, 2),  u(:, 1), zeros(M, 1), ones(M, 1)];
+            q = Aq \ [X(:, 1); X(:, 2)];
+            H = [q(1), -q(2), q(3); q(2), q(1), q(4); 0 0 1];
+        case 'translation'
+            H = [eye(2), mean(X - u, 1)'; 0 0 1];
     end
 
 end
@@ -839,20 +886,19 @@ function opts = parseOpts(varargin)
 end
 
 % ======================================================================
-% Match subsampling (code copied unchanged from bundleAdjustmentH.m so both
-% functions use identical deterministic subsets)
+% Match subsampling (seeded by the image indices, so runs are repeatable)
 % ======================================================================
 function [uiOut, ujOut, idx] = subsampleMatches( ...
-        Ui, Uj, imgI, imgJ, sizeI, sizeJ, opts)
+        Ui, Uj, imgI, imgJ, sizeI, opts)
     % SUBSAMPLEMATCHES Cap the number of matches of one image pair.
-    %   [uiOut, ujOut, idx] = subsampleMatches(Ui, Uj, imgI, imgJ, sizeI, sizeJ, opts)
+    %   [uiOut, ujOut, idx] = subsampleMatches(Ui, Uj, imgI, imgJ, sizeI, opts)
     %   keeps at most opts.MaxMatches matches. The selection is seeded from the
     %   image indices, so repeated runs on the same pair keep the same subset.
     %
     % Inputs
     %   Ui, Uj       - Mx2 matched points [x y] in images i and j (pixels)
     %   imgI, imgJ   - image indices, used as the random seed
-    %   sizeI, sizeJ - [height width] of the two images
+    %   sizeI        - [height width] of image i
     %   opts         - struct with fields MaxMatches, SubsampleMode ('random' |
     %                  'grid' | 'polar'), SubsampleGridBins and
     %                  SubsamplePolarBins
@@ -866,7 +912,6 @@ function [uiOut, ujOut, idx] = subsampleMatches( ...
         imgI (1, 1) double {mustBeInteger, mustBePositive}
         imgJ (1, 1) double {mustBeInteger, mustBePositive}
         sizeI (1, 2) double {mustBeFinite}
-        sizeJ (1, 2) double {mustBeFinite}
         opts struct
     end
 
@@ -954,7 +999,6 @@ function idx = gridStratified(Ui, sizeI, kCap, bins, imgI, imgJ)
         imgJ (1, 1) double {mustBeInteger}
     end
 
-    M = size(Ui, 1);
     rows = max(1, bins(1)); cols = max(1, bins(2));
     H = sizeI(1); W = sizeI(2);
 

@@ -6,16 +6,19 @@ function [features, validPts] = getFeaturePoints(input, ImageOriginal)
     %
     % Description
     %   Converts the input image to grayscale if needed and detects features
-    %   according to input.detector. Supports MATLAB detectors and 'vl_SIFT'.
-    %   Returns the descriptor matrix and a N-by-2 array of keypoint locations.
+    %   according to input.detector. Supports MATLAB detectors and 'vl_SIFT'
+    %   (needs the VLFeat toolbox).
+    %   Returns the descriptors and an N-by-2 array of keypoint locations.
     %
     % Inputs
-    %   input         - Struct with at least field 'detector' specifying the method.
-    %                   Additional fields may be required per detector (e.g., SIFT params).
+    %   input         - Struct with the field detector: 'HARRIS' | 'SIFT' | 'vl_SIFT' |
+    %                   'FAST' | 'SURF' | 'BRISK' | 'ORB' | 'KAZE'. 'SIFT' also needs
+    %                   NumLayersInOctave, ContrastThreshold, EdgeThreshold and Sigma.
     %   ImageOriginal - Numeric image, grayscale or RGB.
     %
     % Outputs
-    %   features - Descriptor matrix as returned by the selected extractor.
+    %   features - N-by-D descriptor matrix, or a binaryFeatures object for detectors
+    %              with binary descriptors (e.g., ORB and BRISK).
     %   validPts - N-by-2 array of [x y] keypoint coordinates (double).
 
     arguments

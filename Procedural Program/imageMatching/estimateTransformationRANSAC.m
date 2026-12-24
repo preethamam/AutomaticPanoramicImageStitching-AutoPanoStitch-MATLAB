@@ -15,14 +15,15 @@ function [model, inliers, isFound] = estimateTransformationRANSAC(matchedPoints1
     %   matchedPoints1 - M-by-2 double array of [x y] points (source).
     %   matchedPoints2 - M-by-2 double array of [x y] points (destination).
     %   transformType  - Char/string: 'translation'|'rigid'|'similarity'|'affine'|'projective'.
-    %   input          - Optional struct with fields:
-    %                    • maxDistance (scalar pixels)         - Inlier threshold.
-    %                    • inliersConfidence (0-100)           - Desired confidence (%).
-    %                    • maxIter (integer)                   - Max RANSAC iterations.
-    %                    • recomputeFromInliers (logical)      - Refit using all inliers (default true).
+    %   input          - Optional struct. If given, it must have the fields:
+    %                    • maxDistance (scalar pixels)   - Inlier threshold.
+    %                    • inliersConfidence (0-100)     - Desired confidence (%).
+    %                    • maxIter (integer)             - Max RANSAC iterations.
+    %                    Without it, they are 2 pixels, 99.9 % and 500.
     %
     % Outputs
-    %   model   - 3-by-3 homogeneous transform matrix.
+    %   model   - 3-by-3 homogeneous transform matrix, maps matchedPoints1 to
+    %             matchedPoints2; [] if none was found.
     %   inliers - M-by-1 logical vector marking inlier correspondences.
     %   isFound - Logical flag indicating if a valid model was found.
     %
@@ -30,7 +31,9 @@ function [model, inliers, isFound] = estimateTransformationRANSAC(matchedPoints1
     %   - Minimal sample size depends on the model: 1 (translation), 2 (rigid/similarity),
     %     3 (affine), 4 (projective).
     %   - Internally adapts iteration budget based on observed inlier ratio.
-    %   - Uses normalized DLT forms for affine/projective; median-based estimate for translation.
+    %   - The final model is refitted to all inliers.
+    %   - Uses normalized DLT for projective, normalized least squares for affine and
+    %     the median displacement for translation.
 
     arguments
         matchedPoints1 (:, 2) double
@@ -225,7 +228,7 @@ function H = estimateHomography(pts1, pts2)
 end
 
 function H = estimateAffine(pts1, pts2)
-    %ESTIMATEAFFINE Estimate 2-D affine transform using normalized DLT.
+    %ESTIMATEAFFINE Estimate 2-D affine transform using normalized least squares.
     %
     % Syntax
     %   H = estimateAffine(pts1, pts2)
@@ -242,7 +245,7 @@ function H = estimateAffine(pts1, pts2)
         pts2 (:, 2) double
     end
 
-    % Affine estimation using normalized DLT with improved constraints
+    % Affine estimation using normalized least squares
     [pts1_norm, T1] = normalizePoints(pts1);
     [pts2_norm, T2] = normalizePoints(pts2);
 
@@ -250,7 +253,7 @@ function H = estimateAffine(pts1, pts2)
     x = pts1_norm(:, 1); y = pts1_norm(:, 2);
     u = pts2_norm(:, 1); v = pts2_norm(:, 2);
 
-    % Build the design matrix A with improved constraints
+    % Build the design matrix A
     A = [
          x, y, ones(n, 1), zeros(n, 3);
          zeros(n, 3), x, y, ones(n, 1)
@@ -317,7 +320,7 @@ function H = estimateSimilarity(pts1, pts2)
 
     % Compute optimal rotation
     [U, ~, V] = svd(pts2_centered' * pts1_centered);
-    R = V * [1 0; 0 det(V * U')] * U';
+    R = U * [1 0; 0 det(U * V')] * V';
 
     % Compute scale using multiple methods and take median
     scales = [];
@@ -380,15 +383,14 @@ function H = estimateRigid(pts1, pts2)
     % Compute optimal rotation with additional checks
     [U, S, V] = svd(pts2_centered' * pts1_centered);
 
-    % Check condition number
+    % Two points are always on a line (second singular value 0), but they still
+    % define the rotation. Only coincident points don't
     singular_values = diag(S);
-    condition_number = singular_values(1) / max(singular_values(2), eps);
 
-    if condition_number > 1e6
-        % Poor conditioning, possibly degenerate configuration
+    if singular_values(1) < eps
         R = eye(2);
     else
-        R = V * [1 0; 0 det(V * U')] * U';
+        R = U * [1 0; 0 det(U * V')] * V';
     end
 
     % Ensure exact orthogonality
@@ -451,12 +453,15 @@ function [inliers, errors] = findInliers(H, pts1_homog, pts2_homog, threshold, p
     %   H           - 3-by-3 transform matrix.
     %   pts1_homog  - N-by-3 homogeneous source points.
     %   pts2_homog  - N-by-3 homogeneous destination points.
-    %   threshold   - Scalar inlier threshold (pixels; normalized for translation path).
+    %   threshold   - Scalar inlier threshold (pixels).
     %   params      - Struct with fields 'type' and 'minPoints'.
     %
     % Outputs
-    %   inliers     - N-by-1 logical vector of inliers.
-    %   errors      - N-by-1 residual distances.
+    %   inliers     - N-by-1 logical vector of inliers; all false if they are
+    %                 degenerate for the model (see isDegenerate).
+    %   errors      - N-by-1 residuals in pixels: symmetric transfer error for
+    %                 'projective', distance in image 2 otherwise. For 'translation'
+    %                 they are divided by the largest coordinate. Inf: invalid.
 
     arguments
         H (3, 3) double
@@ -517,6 +522,9 @@ end
 
 function tf = checkModel(H)
     %CHECKMODEL Validate transformation matrix properties.
+    %
+    % Syntax
+    %   tf = checkModel(H)
     %
     % Input
     %   H - 3-by-3 transform matrix.
@@ -622,7 +630,7 @@ function params = getTransformParams(transformType)
     %   transformType - Char/string specifying the transform model.
     %
     % Output
-    %   params - Struct with fields: minPoints, type, dof.
+    %   params - Struct with fields: minPoints, type.
 
     arguments
         transformType {mustBeTextScalar}
@@ -633,23 +641,18 @@ function params = getTransformParams(transformType)
         case 'projective'
             params.minPoints = 4;
             params.type = 'projective';
-            params.dof = 8;
         case 'affine'
             params.minPoints = 3;
             params.type = 'affine';
-            params.dof = 6;
         case 'similarity'
             params.minPoints = 2;
             params.type = 'similarity';
-            params.dof = 4;
         case 'rigid'
             params.minPoints = 2;
             params.type = 'rigid';
-            params.dof = 3;
         case 'translation'
             params.minPoints = 1;
             params.type = 'translation';
-            params.dof = 2;
         otherwise
             error('Unknown transform type');
     end

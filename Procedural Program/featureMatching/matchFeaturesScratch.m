@@ -6,9 +6,6 @@ function [matches, matchMetric] = matchFeaturesScratch(F1, F2, varargin)
     %       'MatchThreshold',  T, ...
     %       'MaxRatio',        r, ...
     %       'Unique',          true|false, ...
-    %       'ApproxNumTables', nTables, ...           % binary only (LSH)
-    %       'ApproxBitsPerKey', bitsPerKey, ...       % binary only (LSH)
-    %       'ApproxProbes', nProbes, ...              % binary only (LSH)
     %       'ApproxFloatNNMethod', nnMethod, ...      % non-binary only
     %       'ApproxKDBucketSize', bucketSize)         % non-binary KD-tree
     %
@@ -34,10 +31,7 @@ function [matches, matchMetric] = matchFeaturesScratch(F1, F2, varargin)
     %   'MaxRatio'       : 0.6
     %   'Unique'         : true
     %
-    %   Binary Approx params (LSH-like):
-    %       'ApproxNumTables'   : 6
-    %       'ApproxBitsPerKey'  : 24
-    %       'ApproxProbes'      : 4
+    %   Binary descriptors: 'Approximate' also searches exactly, on several threads.
     %   Non-binary Approx params:
     %       'ApproxFloatNNMethod' : 'pca2nn' ('pca2nn' | 'kdtree' | 'subsetpdist2')
     %       'ApproxKDBucketSize'  : 40 (used by 'kdtree' only)
@@ -63,11 +57,6 @@ function [matches, matchMetric] = matchFeaturesScratch(F1, F2, varargin)
     addParameter(p, 'MatchThreshold', 3.5, @(x)isnumeric(x) && isscalar(x) && x >= 0);
     addParameter(p, 'MaxRatio', 0.6, @(x)isnumeric(x) && isscalar(x) && x > 0 && x <= 1);
     addParameter(p, 'Unique', true, @islogical);
-
-    % Binary-approx (LSH)
-    addParameter(p, 'ApproxNumTables', 6, @(x)isnumeric(x) && isscalar(x) && x >= 1);
-    addParameter(p, 'ApproxBitsPerKey', 24, @(x)isnumeric(x) && isscalar(x) && x >= 8);
-    addParameter(p, 'ApproxProbes', 4, @(x)isnumeric(x) && isscalar(x) && x >= 1);
 
     % Float-approx (KD-tree): use BucketSize (R2025b)
     addParameter(p, 'ApproxKDBucketSize', 40, @(x)isnumeric(x) && isscalar(x) && x >= 1);
@@ -130,9 +119,8 @@ function [matches, matchMetric] = matchFeaturesScratch(F1, F2, varargin)
         case "approximate"
 
             if isBinary
-                % LSH-like approximate search on binary descriptors
-                [~, idx2, d12, d22] = nearest2HammingLSHSuperfast( ...
-                    A, B, nBits, opt.ApproxNumTables, opt.ApproxBitsPerKey, opt.ApproxProbes);
+                % Exact search on several threads: fast enough without hashing
+                [~, idx2, d12, d22] = nearest2HammingExhaustiveOMP(A, B, nBits);
                 dBest = (d12 / nBits) * 100; % percent mismatch
                 dSecond = (d22 / nBits) * 100;
             else
@@ -305,7 +293,7 @@ function [idx1, idx2, d1, d2] = nearest2HammingExhaustiveSuperfast(Abytes, Bbyte
     %   nBits  - scalar number of bits per descriptor
     %
     % Outputs:
-    %   idx1, idx2 - [N1 x 1] indices into A and B (idx1 = 1:N1) and nearest neighbors
+    %   idx1, idx2 - [N1 x 1] idx1 = (1:N1)', idx2 = nearest row of B for each row of A
     %   d1, d2     - [N1 x 1] first and second nearest Hamming distances (bit counts)
 
     arguments
@@ -331,7 +319,7 @@ function [idx1, idx2, d1, d2] = nearest2SSDExhaustive(A, B)
     %   B - [N2 x D] numeric descriptors
     %
     % Outputs:
-    %   idx1, idx2 - [N1 x 1] index of nearest and 2nd-nearest in B for each row of A
+    %   idx1, idx2 - [N1 x 1] idx1 = (1:N1)', idx2 = nearest row of B for each row of A
     %   d1, d2     - [N1 x 1] SSD distances for nearest and second-nearest
 
     arguments
@@ -378,7 +366,7 @@ function [idx1, idx2, d1, d2] = nearest2SubsetPdist2(A, B, subset)
     %   subset - scalar number of random candidate rows from B to consider
     %
     % Outputs:
-    %   idx1, idx2 - [N1 x 1] indices of nearest and second-nearest in B
+    %   idx1, idx2 - [N1 x 1] idx1 = (1:N1)', idx2 = nearest row of B for each row of A
     %   d1, d2     - [N1 x 1] Euclidean distances to those neighbors
 
     arguments
@@ -421,7 +409,7 @@ function [idx1, idx2, d1, d2] = nearest2KDTree(A, B, bucketSize)
     %   bucketSize - integer BucketSize passed to createns
     %
     % Outputs:
-    %   idx1, idx2 - [N1 x 1] indices into A and B for nearest neighbors
+    %   idx1, idx2 - [N1 x 1] idx1 = (1:N1)', idx2 = nearest row of B for each row of A
     %   d1, d2     - [N1 x 1] Euclidean distances to first and second neighbors
 
     arguments
@@ -460,8 +448,8 @@ function [idx1, idx2, dBest, dSecond] = nearest2ApproxFloatFast(A, B, opts)
     %   opts - options struct (fields described above)
     %
     % Outputs:
-    %   idx1, idx2 - [N1 x 1] indices of nearest neighbors in B
-    %   dBest,dSecond - [N1 x 1] distance metrics (converted so caller can treat as SSD)
+    %   idx1, idx2 - [N1 x 1] idx1 = (1:N1)', idx2 = nearest row of B for each row of A
+    %   dBest, dSecond - [N1 x 1] SSD between unit vectors, nearest and second nearest
 
     arguments
         A (:, :) {mustBeNumeric}
@@ -492,7 +480,7 @@ function [idx1, idx2, dBest, dSecond] = nearest2ApproxFloatFast(A, B, opts)
     A = bsxfun(@rdivide, A, sqrt(sum(A .^ 2, 2)) + eps('single'));
     B = bsxfun(@rdivide, B, sqrt(sum(B .^ 2, 2)) + eps('single'));
 
-    N1 = size(A, 1); N2 = size(B, 1);
+    N1 = size(A, 1);
     idx1 = (1:N1).';
     idx2 = zeros(N1, 1, 'uint32');
     dBest = inf(N1, 1, 'single');
@@ -587,30 +575,26 @@ function tf = canUseGPU()
     end
 end
 
-% --------------- Approx (binary): LSH-like hashing ----------------------
-function [idx1, idx2, d1, d2] = nearest2HammingLSHSuperfast(Abytes, Bbytes, nBits, numTables, bitsPerKey, nProbes)
-    % NEAREST2HAMMINGLSHSUPERFAST Approximate 2-NN for binary via hashing.
-    %   Currently delegates to OMP exhaustive MEX for speed.
+% --------------- Exhaustive (binary, Hamming), multithreaded ------------
+function [idx1, idx2, d1, d2] = nearest2HammingExhaustiveOMP(Abytes, Bbytes, nBits)
+    % NEAREST2HAMMINGEXHAUSTIVEOMP 2-NN under Hamming on several threads (OpenMP).
+    %   [idx1, idx2, d1, d2] = nearest2HammingExhaustiveOMP(Abytes, Bbytes, nBits)
+    %
     % Inputs:
     %   Abytes - [N1 x nbytes] uint8 packed binary descriptors
     %   Bbytes - [N2 x nbytes] uint8 packed binary descriptors
     %   nBits  - number of bits per descriptor
-    %   numTables,bitsPerKey,nProbes - LSH tuning parameters
     %
     % Outputs:
-    %   idx1, idx2 - index arrays for neighbors
-    %   d1, d2     - Hamming distances for first and second nearest
+    %   idx1, idx2 - [N1 x 1] idx1 = (1:N1)', idx2 = nearest row of B for each row of A
+    %   d1, d2     - [N1 x 1] first and second nearest Hamming distances (bit counts)
 
     arguments
         Abytes (:, :) uint8
         Bbytes (:, :) uint8
         nBits (1, 1) double {mustBeInteger, mustBePositive}
-        numTables (1, 1) double {mustBeInteger, mustBePositive}
-        bitsPerKey (1, 1) double {mustBeInteger, mustBePositive}
-        nProbes (1, 1) double {mustBeInteger, mustBePositive}
     end
 
-    % Touch unused NV inputs to satisfy code analyzer
     [idx2, d1, d2] = nearest2HammingExhaustiveOMPMEX(Abytes, Bbytes);
     idx1 = (1:size(Abytes, 1)).';
     d2(~isfinite(d2) | d2 == 0) = single(ceil(nBits));
@@ -669,9 +653,6 @@ function nv = normalizeApproxArgs(nv)
         key = string(nv{k});
 
         switch key
-            case "Approx.NumTables", nv{k} = 'ApproxNumTables';
-            case "Approx.BitsPerKey", nv{k} = 'ApproxBitsPerKey';
-            case "Approx.Probes", nv{k} = 'ApproxProbes';
             case "Approx.KDTreeLeafSize", nv{k} = 'ApproxKDBucketSize'; % legacy -> bucket
             case "ApproxKDTreeLeafSize", nv{k} = 'ApproxKDBucketSize'; % legacy -> bucket
             otherwise

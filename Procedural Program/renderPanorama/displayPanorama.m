@@ -3,11 +3,11 @@ function panoStore = displayPanorama(input, finalPanoramaTforms, ...
     %DISPLAYPANORAMA Render panoramas for selected projections and optionally display them.
     %
     % Syntax
-    %   panoStore = displayPanorama(input, finalPanoramaTforms, finalrefIdxs, imagesAll, panoIndices)
+    %   panoStore = displayPanorama(input, finalPanoramaTforms, finalrefIdxs, imagesAll, imageSizesAll, panoIndices)
     %
     % Description
     %   For each panorama component, this function renders panoramas in one or more
-    %   projection models specified by input.panorama2DisplaynSave using renderPanorama.
+    %   projection models specified by input.panoramaProjection using renderPanorama.
     %   The rendered RGB panorama and an optional annotated RGB image are stored in
     %   the returned panoStore struct. When input.displayPanoramas is true, the
     %   panoramas are displayed in figures. The function also constructs an options
@@ -15,15 +15,21 @@ function panoStore = displayPanorama(input, finalPanoramaTforms, ...
     %
     % Inputs
     %   input               - Struct of parameters and display options. Expected fields include:
-    %                         • panorama2DisplaynSave: string/cell array of projections to render,
-    %                           e.g., ["planar","cylindrical",...].
+    %                         • panoramaProjection: string/cell array of projections to render,
+    %                           e.g., ["planar","cylindrical",...], "auto" or "all".
+    %                         • cameraMotion: camera motion, printed in the command window.
     %                         • canvasColor, gainCompensation, sigmaN, sigmag, bands,
-    %                           blending, MBBsigma, showPanoramaImgsNums, showCropBoundingBox,
+    %                           blending, seamFinder, seamBands, seamBase, blockGains, panoramaScale,
+    %                           maxPanoramaWidth, maxPanoramaHeight, maxGPUs,
+    %                           MBBsigma, showPanoramaImgsNums, showCropBoundingBox,
+    %                           planarView, planarWideAction, fullPlanarPanorama,
     %                           displayPanoramas (logical).
     %   finalPanoramaTforms - C-by-1 cell array; for each component i, finalPanoramaTforms{i}
     %                         is an array of camera structs with fields including K (intrinsics)
-    %                         and the required pose/transform data for rendering.
-    %   finalrefIdxs        - C-by-1 numeric array with the reference image index for each component.
+    %                         and the required pose/transform data for rendering. Empty
+    %                         cells are skipped.
+    %   finalrefIdxs        - C-by-1 numeric array with the reference camera of each component,
+    %                         as an index into finalPanoramaTforms{i}.
     %   imagesAll           - N-by-1 cell array of source images.
     %   imageSizesAll       - N-by-3 numeric array of image sizes [height, width, channels].
     %   panoIndices         - C-by-1 cell array; panoIndices{i} lists the absolute image indices
@@ -31,18 +37,17 @@ function panoStore = displayPanorama(input, finalPanoramaTforms, ...
     %
     % Output
     %   panoStore           - 1-by-C struct array. For each component i, fields may include
-    %                         'planar', 'cylindrical', 'spherical', 'equirectangular',
-    %                         'stereographic' depending on requested projections. Each field is
+    %                         any of projectionNames, depending on requested projections. Each field is
     %                         a 1x2 cell array: {1} RGB panorama, {2} annotated RGB (may be empty).
     %
     % Side effects
-    %   - Closes all open figures at the start of each component iteration (close all).
+    %   - Closes all open figures before each component (close all).
     %   - When input.displayPanoramas is true, opens figure windows and displays panoramas.
     %
     % Notes
-    %   - The focal length for planar projection is taken as fPan = cameras(refIdx).K(1,1).
-    %   - The function assumes renderPanorama supports the given projections and options.
-    %   - Projection-specific figure titles are used when displaying results.
+    %   - The resolution is cameras(refIdx).K(1,1) pixels per radian or plane unit.
+    %   - If the memory is too small for a panorama, the function stops there and returns
+    %     the panoramas rendered so far.
     %
     % See also: renderPanorama, cropNsavePanorama, imshow, figure
 
@@ -96,19 +101,25 @@ function panoStore = displayPanorama(input, finalPanoramaTforms, ...
         images = imagesAll(panoIndices{ii});
         imageSizes = imageSizesAll(panoIndices{ii}, :);
 
-        % Example call after BA
-        opts = struct('fPan', cameras(refIdx).K(1, 1), 'resScale', 1.0, ...
-            'anglePower', 2, 'cropBorder', true, ...
+        % Rendering options
+        opts = struct('fPan', cameras(refIdx).K(1, 1), 'anglePower', 2, 'cropBorder', true, ...
             'canvasColor', input.canvasColor, ...
             'gainCompensation', input.gainCompensation, ...
             'sigmaN', input.sigmaN, ...
             'sigmag', input.sigmag, ...
             'pyrLevels', input.bands, ...
             'blending', input.blending, ...
+            'seamFinder', input.seamFinder, ...
+            'seamBands', input.seamBands, ...
+            'seamBase', input.seamBase, ...
+            'blockGains', input.blockGains, ...
+            'panoramaScale', input.panoramaScale, ...
+            'maxPanoramaWidth', input.maxPanoramaWidth, ...
+            'maxPanoramaHeight', input.maxPanoramaHeight, ...
             'pyrSigma', input.MBBsigma, ...
+            'maxGPUs', input.maxGPUs, ...
             'showPanoramaImgsNums', input.showPanoramaImgsNums, ...
             'showCropBoundingBox', input.showCropBoundingBox, ...
-            'useMATLABImwarp', input.useMATLABImwarp, ...
             'planarView', input.planarView, ...
             'planarWideAction', input.planarWideAction);
 
@@ -118,72 +129,103 @@ function panoStore = displayPanorama(input, finalPanoramaTforms, ...
         end
 
         % Render all projections panorama
-        for jj = 1:numel(input.panorama2DisplaynSave)
-            projection = input.panorama2DisplaynSave(jj);
-            % The projection can change: planar becomes cylindrical at 180 deg or more
-            [panorama, annoRGB, projection] = renderPanorama(input, images, imageSizes, cameras, projection, refIdx, opts);
+        names = projectionNames();
+        projections = requestedProjections(input.panoramaProjection, cameras(1).isPlanar);
+        motion = usedCameraMotion(input.cameraMotion, cameras(1).isPlanar);
+        if strcmpi(input.cameraMotion, 'auto'), motion = sprintf('auto (%s)', motion); end
+
+        drawn = struct(); % projection -> name that its picture is stored under
+
+        for jj = 1:numel(projections)
+            projection = projections(jj);
+            fprintf('\nPanorama %d | Camera motion: %s | Projection %d of %d: %s\n', ...
+                ii, motion, jj, numel(projections), projection);
+
+            % Second names, such as 'equirectangular' for 'spherical', give the same
+            % picture. A planar panorama of 180 deg or more was drawn as cylindrical
+            base = baseProjection(projection);
+
+            if isfield(drawn, base)
+                source = drawn.(base);
+                fprintf('Same picture as %s\n', source);
+
+                if strcmp(baseProjection(source), base)
+                    panoStore(ii).(projection) = panoStore(ii).(source);
+                end
+
+                continue
+            end
+
+            % The projection can change: "auto" is replaced by the chosen one, and
+            % planar becomes cylindrical at 180 deg or more
+            [panorama, annoRGB, projection] = renderPanorama(images, imageSizes, cameras, projection, refIdx, opts);
 
             if isempty(panorama)
                 warning('displayPanorama:Skipped', ...
                     'Panorama skipped due to insufficient memory for %s frame.', projection);
-                % continue / move on to next CC
+                % Skips the remaining projections and components as well
                 return
             end
 
             % Store panoramas
-            if strcmp(projection, "planar")
-                panoStore(ii).planar = {panorama, annoRGB};
-            elseif strcmp(projection, "cylindrical")
-                panoStore(ii).cylindrical = {panorama, annoRGB};
-            elseif strcmp(projection, "spherical")
-                panoStore(ii).spherical = {panorama, annoRGB};
-            elseif strcmp(projection, "equirectangular")
-                panoStore(ii).equirectangular = {panorama, annoRGB};
-            elseif strcmp(projection, "stereographic")
-                panoStore(ii).stereographic = {panorama, annoRGB};
+            if ismember(projection, names)
+                panoStore(ii).(projection) = {panorama, annoRGB};
+                drawn.(base) = projection;
+                drawn.(baseProjection(projection)) = projection;
             end
 
         end
 
+        fprintf('\n');
+
         if input.displayPanoramas
-            % Full planar panorama
-            if isfield(panoStore, "planar") && ~isempty(panoStore(ii).planar)
-                figure('Name', 'Planar panorama');
-                imshow(panoStore(ii).planar{1})
+            for name = names
+
+                if isfield(panoStore, name) && ~isempty(panoStore(ii).(name))
+                    title = char(name);
+                    figure('Name', [upper(title(1)), title(2:end), ' panorama']);
+                    imshow(panoStore(ii).(name){1})
+                end
+
             end
 
-            % ---------------------------------------------------------------
-            % Full cylindrical panorama
-            if isfield(panoStore, "cylindrical") && ~isempty(panoStore(ii).cylindrical)
-                figure('Name', 'Cyllindrical panorama');
-                imshow(panoStore(ii).cylindrical{1})
-            end
-
-            % ---------------------------------------------------------------
-            % Full Spherical panorama
-            if isfield(panoStore, "spherical") && ~isempty(panoStore(ii).spherical)
-                figure('Name', 'Spherical panorama');
-                imshow(panoStore(ii).spherical{1})
-            end
-
-            % ---------------------------------------------------------------
-            % Full equirectangular panorama
-            if isfield(panoStore, "equirectangular") && ~isempty(panoStore(ii).equirectangular)
-                figure('Name', 'Equirectangular panorama');
-                imshow(panoStore(ii).equirectangular{1})
-            end
-
-            % ---------------------------------------------------------------
-            % Full stereographic panorama
-            if isfield(panoStore, "stereographic") && ~isempty(panoStore(ii).stereographic)
-                figure('Name', 'Stereographic panorama');
-                imshow(panoStore(ii).stereographic{1})
-            end
-
-            % Pause to visuzalize the panorama
+            % Pause to show the panorama
             pause(1)
         end
 
+    end
+
+end
+
+function projections = requestedProjections(value, isFlat)
+    % REQUESTEDPROJECTIONS Projections to render for input.panoramaProjection.
+    %   projections = requestedProjections(value, isFlat)
+    %
+    % Inputs:
+    %   value  - names from projectionNames, "auto" or "all"; string array,
+    %            character vector or cell array
+    %   isFlat - true: flat scan, which looks the same in every projection
+    %
+    % Outputs:
+    %   projections - 1-by-P string array; "all" gives every projection, or only
+    %                 "planar" for a flat scan
+
+    arguments
+        value {mustBeText}
+        isFlat (1, 1) logical
+    end
+
+    names = projectionNames();
+    projections = reshape(string(value), 1, []);
+
+    for k = 1:numel(projections)
+        projections(k) = validatestring(projections(k), [names, "auto", "all"], ...
+            'displayPanorama', 'input.panoramaProjection');
+    end
+
+    if any(projections == "all")
+        projections = names;
+        if isFlat, projections = "planar"; end
     end
 
 end

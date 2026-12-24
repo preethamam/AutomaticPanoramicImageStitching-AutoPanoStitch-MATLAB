@@ -14,17 +14,17 @@ function matches = featureMatchingPairwise(input, allDescriptors, numImg)
     % Inputs
     %   input          - Struct of matching parameters. Expected fields include:
     %                    • useMATLABFeatureMatch (logical/0-1)
-    %                    • Matchingmethod (e.g., 'Approximate'|'Exhaustive'|'NearestNeighborSymmetric')
+    %                    • Matchingmethod ('Approximate'|'Exhaustive')
     %                    • Matchingthreshold (scalar)
     %                    • Ratiothreshold (scalar)
-    %                    • Approx* fields for custom matcher (if applicable)
+    %                    • ApproxFloatNNMethod, used by matchFeaturesScratch
     %   allDescriptors - 1-by-numImg cell array; each cell contains descriptors for one image
     %                    compatible with the chosen matching method.
     %   numImg         - Number of images (defines the size of the output cell matrix).
     %
     % Output
-    %   matches        - numImg-by-numImg cell array. For i<j, matches{i,j} is a 2-by-K
-    %                    array of matched indices [idxInImageI; idxInImageJ]. Other cells
+    %   matches        - numImg-by-numImg cell array. For i<j, matches{i,j} is a K-by-2
+    %                    array of matched indices [idxInImageI idxInImageJ]. Other cells
     %                    remain empty.
     %
     % Notes
@@ -58,14 +58,13 @@ function matches = featureMatchingPairwise(input, allDescriptors, numImg)
         matches_ij{i} = getMatches(input, allDescriptors{ii}, allDescriptors{jj});
     end
 
-    % Populate A matrix
+    % Populate the upper triangle
     matches(IuppeIdx) = matches_ij;
 end
 
 %--------------------------------------------------------------------------------------------------------
-% Auxillary functions
+% Auxiliary functions
 %--------------------------------------------------------------------------------------------------------
-% [matches_ij] = getMatches(features1,features2)
 function matches = getMatches(input, features1, features2)
     %GETMATCHES Match descriptors between two images.
     %
@@ -75,24 +74,22 @@ function matches = getMatches(input, features1, features2)
     % Description
     %   Matches descriptors from features1 to features2 using either MATLAB's
     %   matchFeatures or a custom implementation (matchFeaturesScratch) based on
-    %   input.useMATLABFeatureMatch. Returns index pairs as a 2-by-K array.
+    %   input.useMATLABFeatureMatch. Returns index pairs as a K-by-2 array.
     %
     % Inputs
     %   input     - Struct of matching options. Common fields:
     %               • useMATLABFeatureMatch (logical)
     %               • Matchingmethod, Matchingthreshold, Ratiothreshold
-    %               • Approx* fields used by matchFeaturesScratch (e.g., ApproxNumTables,
-    %                 ApproxBitsPerKey, ApproxProbes, ApproxFloatNNMethod)
+    %               • ApproxFloatNNMethod, used by matchFeaturesScratch
     %   features1 - Descriptors from image 1 (format compatible with selected matcher).
     %   features2 - Descriptors from image 2.
     %
     % Output
-    %   matches   - 2-by-K array of matched descriptor indices: [idx1; idx2].
+    %   matches   - K-by-2 double array of matched descriptor indices [idx1 idx2].
     %
     % Notes
     %   - Enforces unique matches (one-to-one) via Unique=true.
-    %   - For the MATLAB matcher, MaxRatio applies Lowe's ratio test when applicable.
-    %   - Indices are cast to double and transposed to produce a 2-by-K layout.
+    %   - MaxRatio applies Lowe's ratio test in both matchers.
 
     arguments
         input struct
@@ -111,9 +108,6 @@ function matches = getMatches(input, features1, features2)
             'MatchThreshold', input.Matchingthreshold, ... % SSD threshold
             'MaxRatio', input.Ratiothreshold, ...
             'Unique', true, ...
-            'ApproxNumTables', input.ApproxNumTables, ...
-            'ApproxBitsPerKey', input.ApproxBitsPerKey, ...
-            'ApproxProbes', input.ApproxProbes, ...
             'ApproxKDBucketSize', 40);
     end
 

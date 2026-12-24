@@ -46,6 +46,10 @@ if (isempty(gcp('nocreate')))
 
 end
 
+% Rendering and saving use the background pool. Starting it takes a few seconds,
+% so do it while the images are loaded
+parfeval(backgroundPool, @version, 0);
+
 Start = tic;
 
 %% Get image filenames and store image names
@@ -83,6 +87,8 @@ end
 for myImg = 1:foldersLen
     stitchStart = tic;
     fprintf('Image number: %i | Current folder: %s\n', myImg, imgFolders(myImg).name);
+    fprintf('Camera motion: %s | Panorama projection: %s\n', input.cameraMotion, ...
+        strjoin(string(input.panoramaProjection), ', '));
 
     %% Load images
     loadimagestic = tic;
@@ -119,6 +125,12 @@ for myImg = 1:foldersLen
 
     %% Render and display panoramas
     rendertic = tic;
+    if input.renderFullSize
+        % Aligned on the resized images, rendered from the original ones
+        [finalPanoramaTforms, imageSizes] = scaleCamerasToImages(finalPanoramaTforms, ...
+            finalrefIdxs, panoIndices, imageSizes, imagesOriginal);
+        imagesProcessed = imagesOriginal;
+    end
     reportGPUMemory(sprintf('Before dataset %d', myImg));
     panoStoreRGBAnno = displayPanorama(input, finalPanoramaTforms, finalrefIdxs, imagesProcessed, imageSizes, panoIndices);
     reportGPUMemory(sprintf('After dataset %d', myImg));
@@ -126,7 +138,7 @@ for myImg = 1:foldersLen
 
     %% Crop and save panoramas
     cropsavetic = tic;
-    panoStoreRGBCropAnno = cropNsavePanorama(input, panoStoreRGBAnno, myImg, datasetName);
+    panoStoreRGBCropAnno = cropNsavePanorama(input, panoStoreRGBAnno, finalPanoramaTforms, myImg, datasetName);
     fprintf('Crop and save time: %f seconds\n', toc(cropsavetic));
 
     %% Print complete runtime to stitch images

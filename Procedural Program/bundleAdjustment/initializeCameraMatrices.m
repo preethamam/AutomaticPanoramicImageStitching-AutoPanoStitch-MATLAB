@@ -1,101 +1,49 @@
-function cameras = initializeCameraMatrices(input, pairs, matches, imageSizes, initialTforms, ...
+function cameras = initializeCameraMatrices(input, pairs, imageSizes, initialTforms, ...
         seed, numImages, numMatches)
-    % INITIALIZECAMERAMATRICES Build initial camera struct array (K,R,f,initialized).
-    %INITIALIZECAMERAMATRICES Initialize per-image camera matrices for panorama stitching.
-    %   CAMERAS = INITIALIZECAMERAMATRICES(INPUT, PAIRS, IMAGESIZES, INITIALTFORMS, SEED, NUMIMAGES)
-    %   builds an initial set of camera intrinsics and extrinsics for a set of
-    %   images connected by pairwise geometric transforms. The result is suitable
-    %   as a starting point for global pose refinement (e.g., bundle adjustment)
-    %   in an automatic panorama stitching pipeline.
+    %INITIALIZECAMERAMATRICES Starting cameras for the bundle adjustment.
     %
     % Syntax
-    %   cameras = initializeCameraMatrices(input, pairs, imageSizes, initialTforms, seed, numImages)
+    %   cameras = initializeCameraMatrices(input, pairs, imageSizes, initialTforms, seed, numImages, numMatches)
     %
     % Description
-    %   The function constructs a view graph from PAIRS and propagates relative
-    %   transforms in INITIALTFORMS from a chosen SEED view to all reachable views.
-    %   Intrinsic parameters are initialized from INPUT and IMAGESIZES (or set to
-    %   sensible defaults), and per-view extrinsics (rotation/translation) are
-    %   composed to express each camera pose in the seed frame. The output is a
-    %   per-image collection of camera matrices/parameters for subsequent global
-    %   optimization and warping.
+    %   Estimates one focal length for all images from the pairwise homographies.
+    %   Rotations and homographies are then chained from the seed image along the
+    %   maximum spanning tree of the match counts, so each image is reached through
+    %   its strongest links.
     %
     % Inputs
-    %   input          - Structure or object with initialization options. Typical
-    %                    fields may include:
-    %                      • Intrinsics (cameraParameters, K, focal length/FOV)
-    %                      • Normalization/centering options
-    %                      • Projection model ('planar','cylindrical','spherical')
-    %                      • Reference view policy and scale settings
-    %                    If empty, reasonable defaults are used.
-    %   pairs          - M-by-2 array of image indices describing the adjacency
-    %                    graph; each row [i j] denotes a relation between images i
-    %                    and j for which a relative transform is provided.
-    %   matches        - NUMIMAGES-by-NUMIMAGES cell array of match indices per
-    %                    image pair.
-    %   imageSizes     - NUMIMAGES-by-3 array of [height width] for each image.
-    %   initialTforms  - Collection of pairwise transforms relating images in PAIRS.
-    %                    Supported forms typically include:
-    %                      • M-by-1 cell array of projective2d/affine2d objects
-    %                        where initialTforms{k} maps points from image j to i
-    %                        for PAIRS(k,:) = [i j].
-    %                      • or a struct/map keyed by pairs with corresponding
-    %                        3x3 homographies (up to scale).
-    %   seed           - Scalar index of the seed (reference) image used as the
-    %                    origin of the pose graph. The seed view is assigned
-    %                    identity rotation and zero translation.
-    %   numImages     - Total number of images/views in the panorama.
-    %   numMatches     - NUMIMAGES-by-NUMIMAGES matrix of match counts, used to
-    %                    build the maximum spanning tree.
+    %   input         - Struct with the fields:
+    %                     focalEstimateMethod - 'wConstraint' | 'shumSzeliskiOneHPaper'
+    %                     cameraMotion        - 'rotating' skips the chained homographies
+    %                     verboseInitRKf      - true: print rotation diagnostics
+    %   pairs         - 1-by-P struct array of linked image pairs with the fields
+    %                   i, j (image indices), Ui, Uj (matched points, rows [x y]) and
+    %                   Hij (3-by-3 homography, image j to image i).
+    %   imageSizes    - N-by-3 array of [height width channels].
+    %   initialTforms - N-by-N cell array of 3-by-3 homographies; {i,j} maps image j
+    %                   to image i. Empty for pairs that are not linked.
+    %   seed          - Index of the reference image.
+    %   numImages     - Number of images N.
+    %   numMatches    - N-by-N match counts, the weights of the spanning tree.
     %
-    % Output
-    %   cameras        - NUMIMAGES-by-1 container of per-image camera parameters.
-    %                    The exact type depends on the implementation; commonly a
-    %                    struct array with fields such as:
-    %                      • K  (3x3) Intrinsic calibration matrix
-    %                      • R  (3x3) Rotation from world to camera
-    %                      • t  (3x1) Translation of camera center in world coords
-    %                      • P  (3x4) Projection matrix P = K * [R | t]
-    %                      • ImageSize ([H W]) Original image size
-    %                      • Id (scalar) Image index
-    %                    Entries corresponding to images unreachable from SEED
-    %                    may be empty or omitted.
+    % Outputs
+    %   cameras - 1-by-N struct array with the fields:
+    %               f        - focal length in pixels, the same for all images
+    %               K        - 3-by-3 intrinsic matrix, principal point at the center
+    %               R        - 3-by-3 rotation (world to camera); identity for the seed
+    %               H2seed   - 3-by-3 homography from the image to the seed; identity
+    %                          when input.cameraMotion is 'rotating'
+    %               isPlanar - false
     %
     % Notes
-    %   - The function traverses the view graph induced by PAIRS starting at SEED
-    %     and composes INITIALTFORMS to express each view relative to the seed.
-    %   - If the view graph is disconnected or required transforms are missing,
-    %     an error is thrown or unreachable views are left uninitialized.
-    %   - Intrinsics are estimated from INPUT and IMAGESIZES; if not provided,
-    %     focal lengths may be initialized heuristically (e.g., using image
-    %     diagonal and an assumed field of view).
-    %   - Use the returned CAMERAS as initialization for global refinement such as
-    %     bundleAdjustment or nonlinear homography optimization.
+    %   - If no focal length can be estimated, 0.8 times the longer image side is used.
+    %   - Images that are not linked to the seed keep R and H2seed at identity.
     %
-    % Example
-    %   % Example data
-    %   pairs       = [1 2; 2 3; 3 4];
-    %   imageSizes  = repmat([1080 1920], 4, 1);
-    %   initialTforms = {
-    %       projective2d(eye(3));
-    %       projective2d(eye(3));
-    %       projective2d(eye(3))};
-    %   seed        = 2;
-    %   numImages  = 4;
-    %
-    %   % Initialization options (intrinsics, projection model, etc.)
-    %   input = struct('Projection','planar');  % add fields as needed
-    %
-    %   % Build initial camera matrices
-    %   cameras = initializeCameraMatrices(input, pairs, imageSizes, initialTforms, seed, numImages);
-    %
-    % See also
-    %   projective2d, affine2d, estimateGeometricTransform2D, viewSet, bundleAdjustment
+    % See also: recognizePanoramas, bundleAdjustmentRKfFast, bundleAdjustmentHFast
 
     arguments
         input (1, 1) struct
         pairs (1, :) struct
-        matches (:, :) cell
         imageSizes (:, 3) double {mustBeFinite}
         initialTforms (:, :) cell
         seed (1, 1) double {mustBeInteger, mustBePositive, mustBeFinite}
@@ -103,8 +51,8 @@ function cameras = initializeCameraMatrices(input, pairs, matches, imageSizes, i
         numMatches double
     end
 
-    % You already have: pairs, imageSizes (N×2), numImages = N, and seed
-    [K, R, fUsed, H2seed] = initializeKRf(input, pairs, matches, imageSizes, numImages, seed, initialTforms, numMatches);
+    % One focal length for all images, rotations and homographies chained from the seed
+    [K, R, fUsed, H2seed] = initializeKRf(input, pairs, imageSizes, numImages, seed, initialTforms, numMatches);
 
     if isscalar(fUsed)
         fVec = repmat(fUsed, numImages, 1);
@@ -117,7 +65,6 @@ function cameras = initializeCameraMatrices(input, pairs, matches, imageSizes, i
         'K', K(:), ...
         'R', R(:), ...
         'H2seed', H2seed(:), ... % per-camera chain homography
-        'initialized', num2cell(false(numImages, 1)),...
         'isPlanar', false);
 
     cameras = cameras'; % now 1×N instead of N×1
@@ -135,37 +82,32 @@ function cameras = initializeCameraMatrices(input, pairs, matches, imageSizes, i
 
 end
 
-function [K, R, fUsed, H2seed] = initializeKRf(input, pairs, matches, imageSizes, ...
+function [K, R, fUsed, H2seed] = initializeKRf(input, pairs, imageSizes, ...
         numImages, seed, initialTforms, numMatches)
-    % INITIALIZEKRF Initialize intrinsics K, rotations R and focal(s) from H list.
-    %   [K,R,fUsed] = initializeKRf(input, pairs, imageSizes, numImages, seed, initialTforms)
-    % initializeKRf
-    % Robustly initialize intrinsics K, rotations R, and focal(s) for panorama BA.
+    % INITIALIZEKRF Initialize intrinsics K, rotations R and the focal length.
+    %   [K, R, fUsed, H2seed] = initializeKRf(input, pairs, imageSizes, numImages, seed, initialTforms, numMatches)
     %
     % Inputs
-    %   pairs          : struct array with fields:
-    %                    .i, .j               (image indices, i<j recommended)
-    %                    .Ui (M×2), .Uj (M×2) matched pixel coords (x,y)
-    %   matches        : N×N cell array of match indices per image pair
+    %   input          : struct with the fields focalEstimateMethod, cameraMotion
+    %                    and verboseInitRKf (see initializeCameraMatrices)
+    %   pairs          : struct array with the fields .i, .j (image indices) and
+    %                    .Hij (3×3 homography, j->i)
     %   imageSizes     : N×3 [H W C]
-    %   numImages     : N
+    %   numImages      : N
     %   seed           : chosen seed image index (gauge fix)
-    %   initialTforms  : [] OR either:
-    %                    - cell NxN with projective2d or 3×3 H mapping j->i
-    %                    - struct array with fields .i, .j, .H (j->i)
+    %   initialTforms  : N×N cell of 3×3 homographies, {i,j} maps j->i
     %   numMatches     : N×N match counts (weights of the spanning tree)
     %
     % Outputs
     %   K      : 1×N cell, K{i} = [f 0 cx; 0 f cy; 0 0 1]
     %   R      : 1×N cell, absolute rotations (w2c) with R{seed}=I
-    %   fUsed : scalar if estimated globally; otherwise N×1 vector of per-image fallback focals
+    %   fUsed  : focal length in pixels, one value for all images
     %   H2seed : 1×N cell, homography from each image to the seed (identity
-    %            when input.AutoPlanar is false)
+    %            when input.cameraMotion is 'rotating')
 
     arguments
         input (1, 1) struct
         pairs (1, :) struct
-        matches (:, :) cell
         imageSizes (:, 3) double {mustBeFinite}
         numImages (1, 1) double {mustBeInteger, mustBePositive, mustBeFinite}
         seed (1, 1) double {mustBeInteger, mustBePositive, mustBeFinite}
@@ -267,15 +209,15 @@ function [K, R, fUsed, H2seed] = initializeKRf(input, pairs, matches, imageSizes
             end
 
             if ~haveFocal
-                % ---------- (C) Fallback focal(s): 0.8 * max(H,W) per image ----------
+                % ---------- (C) Fallback focal: median of 0.8 * max(H,W) ----------
                 fFallback = 0.8 * max(imageSizes, [], 2); % N×1
-                fUsed = median(fFallback); % vector
-                fprintf(['Cannot estimate focal lengths, %s motion model is used! ', ...
-                         'Therefore, using the max(h,w) x 0.8 | f used: %.4f pixels\n'], input.transformationType, fUsed);
+                fUsed = median(fFallback); % scalar
+                fprintf(['Cannot estimate the focal length from the image pairs. ', ...
+                         'Using max(h,w) x 0.8 | f used: %.4f pixels\n'], fUsed);
             end
 
         case 'shumSzeliskiOneHPaper'
-            % pairs(e).H is already j->i (column-form x_i ~ H * x_j)
+            % pairs(e).Hij is already j->i (column-form x_i ~ H * x_j)
             Hc = cell(1, numel(pairs));
 
             for e = 1:numel(pairs)
@@ -285,7 +227,7 @@ function [K, R, fUsed, H2seed] = initializeKRf(input, pairs, matches, imageSizes
                 Hj = imageSizes(j, 1); Wj = imageSizes(j, 2);
 
                 % Center and determinant-normalize (expects j->i)
-                H = pairs(e).Hij; % ensure bottom-right = 1
+                H = pairs(e).Hij;
                 Hc{e} = centerNormalizeH(H, Wi, Hi, Wj, Hj);
             end
 
@@ -306,9 +248,8 @@ function [K, R, fUsed, H2seed] = initializeKRf(input, pairs, matches, imageSizes
                 % Fallback: 0.8*max(h,w) per image -> global median
                 fFallback = 0.8 * max(imageSizes, [], 2); % N×1
                 fUsed = median(fFallback);
-                fprintf(['Cannot estimate focal lengths, %s motion model is used! ', ...
-                         'Therefore, using the max(h,w) x 0.8 | f used: %.4f pixels\n'], ...
-                    input.transformationType, fUsed);
+                fprintf(['Cannot estimate the focal length from the image pairs. ', ...
+                         'Using max(h,w) x 0.8 | f used: %.4f pixels\n'], fUsed);
             end
 
         otherwise
@@ -354,7 +295,7 @@ function [K, R, fUsed, H2seed] = initializeKRf(input, pairs, matches, imageSizes
                 if ~isempty(Hij)
                     Wi = imageSizes(i, 2); Hi = imageSizes(i, 1);
                     Wj = imageSizes(j, 2); Hj = imageSizes(j, 1);
-                    Rrel = relativeRotHij(Hij, Wi, Hi, Wj, Hj, fUsed); % R_j R_i^T
+                    Rrel = relativeRotHij(Hij, Wi, Hi, Wj, Hj, fUsed); % R_i R_j^T
                     R{j} = projectToSO3(Rrel' * R{i});
                 else
                     R{j} = R{i}; % fallback
@@ -370,7 +311,7 @@ function [K, R, fUsed, H2seed] = initializeKRf(input, pairs, matches, imageSizes
                 if ~isempty(Hji)
                     Wi = imageSizes(i, 2); Hi = imageSizes(i, 1);
                     Wj = imageSizes(j, 2); Hj = imageSizes(j, 1);
-                    Rrel = relativeRotHij(Hji, Wi, Hi, Wj, Hj, fUsed); % R_i R_j^T
+                    Rrel = relativeRotHij(Hji, Wj, Hj, Wi, Hi, fUsed); % R_j R_i^T
                     R{i} = projectToSO3(Rrel' * R{j});
                 else
                     R{i} = R{j}; % fallback
@@ -388,7 +329,7 @@ function [K, R, fUsed, H2seed] = initializeKRf(input, pairs, matches, imageSizes
     rotationConsistency(input, pairs, imageSizes, R, fUsed);   % diagnostics only
 
     % ---------- (F) Chain homographies to seed using getTforms pattern ----------
-    if input.AutoPlanar
+    if ~strcmp(input.cameraMotion, 'rotating')
         % Chain homographies using clean pattern
         H2seed = chainedHomographies(tree, seed, initialTforms, N);
     else
@@ -405,7 +346,8 @@ function tree = maximumSpanningTree(G)
     %   from the input weight matrix G. Higher weights are preferred.
     %
     % Inputs
-    %   G    - NxN numeric symmetric weight matrix (e.g., match counts).
+    %   G    - NxN numeric weight matrix (e.g., match counts), symmetric or
+    %          upper triangular.
     %
     % Outputs
     %   tree - NxN numeric adjacency matrix containing selected MST edges.
@@ -458,7 +400,7 @@ function tforms = chainedHomographies(G, i, Tforms, n)
     % Inputs
     %   G      - NxN numeric adjacency matrix (nonzero entries indicate available transforms)
     %   i      - seed index (scalar integer)
-    %   Tforms - cell NxN of homography matrices (or transform objects)
+    %   Tforms - cell NxN of 3x3 homography matrices; {i,j} maps view j to view i
     %   n      - number of views (N)
     %
     % Outputs
@@ -526,9 +468,9 @@ function [meanAE, medAE, maxAE] = rotationConsistency(input, pairs, imageSizes, 
     % Inputs
     %   input      - options struct (controls verbose output)
     %   pairs      - struct array with fields .i, .j and .Hij (homographies)
-    %   imageSizes - N×2 array of image sizes
+    %   imageSizes - N×3 array [height width channels]
     %   R          - 1×N cell array of rotation matrices
-    %   fUsed      - scalar or vector of focal lengths used for relative rot calc
+    %   fUsed      - focal length in pixels, one value for all images
     %
     % Outputs
     %   meanAE     - mean angular error (degrees)

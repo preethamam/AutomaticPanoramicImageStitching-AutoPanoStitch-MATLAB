@@ -3,39 +3,38 @@ function [keypoints, allDescriptors, imagesOriginal, imagesProcessed, imageSizes
 %LOADIMAGES Read an image set, extract features, and return metadata.
 %
 % Syntax
-%   [keypoints, allDescriptors, images, imageSizes, imageNames, numImgs] = ...
-%       loadImages(input, imgSetVector, myImg)
+%   [keypoints, allDescriptors, imagesOriginal, imagesProcessed, imageSizes, ...
+%       imageNames, numImgs] = loadImages(input, imgSetVector, myImg)
 %
 % Description
 %   Loads all images from the folder specified by imgSetVector(myImg).folder/name,
-%   optionally resizes them, converts grayscale to 3-channel, and extracts
-%   keypoints and descriptors using the detector specified in input.detector.
-%   Returns stacked images, per-image keypoints/descriptors, image sizes,
-%   image file names, and the number of images.
+%   converts grayscale to 3-channel, reduces images above the size limits, and
+%   extracts keypoints and descriptors from the reduced images with the detector
+%   specified in input.detector.
 %
 % Inputs
 %   input        - Struct of parameters. Expected fields include:
-%                  • resizeImage (logical)
+%                  • heightLimit, widthLimit: largest image size for the alignment, Inf: no limit
+%                  • imageAutoOrientation (logical): true applies the EXIF orientation
 %                  • detector (char/string): 'HARRIS'|'SIFT'|'vl_SIFT'|'FAST'|'SURF'|'BRISK'|'ORB'|'KAZE'
 %                  • Additional detector-specific fields (e.g., SIFT params)
 %   imgSetVector - Struct array with fields 'folder' and 'name' defining dataset roots.
 %   myImg        - Positive integer index selecting the dataset entry.
 %
 % Outputs
-%   keypoints      - 1-by-N cell; each cell is 2-by-K array of keypoint coordinates (columns).
-%   allDescriptors - 1-by-N cell; descriptor arrays per image, format per detector.
-%   imagesOriginal  - 1-by-N cell; each cell is the original loaded image.
-%   imagesProcessed - 1-by-N cell; each cell is a processed RGB image (HxWx3).
-%   imageSizes     - N-by-3 numeric array: [rows, cols, channels] per image.
-%   imageNames     - 1-by-N cell array of image file names (with extensions).
-%   numImgs        - Scalar count of images in the dataset folder.
+%   keypoints       - 1-by-N cell; each cell is a K-by-2 array of keypoints [x y].
+%   allDescriptors  - 1-by-N cell; descriptors per image, format per detector.
+%   imagesOriginal  - N-by-1 cell; RGB images at their original size.
+%   imagesProcessed - 1-by-N cell; RGB images reduced to the size limits.
+%   imageSizes      - N-by-3 array [height width channels] of imagesProcessed.
+%   imageNames      - N-by-1 cell array of image file names (with extensions).
+%   numImgs         - Number of images in the dataset folder.
 %
 % Notes
-%   - If a loaded image is grayscale, it is replicated to 3 channels.
-%   - Resizing logic maintains 480x640 bounds depending on original size.
-%   - Keypoints are returned as 2-by-K (x;y) to match downstream expectations.
+%   - Each image is resized with one scale factor, so its aspect ratio is kept
+%     and the images can differ in size (see resizeImagesToLimits, 'fit').
 %
-% See also: imageDatastore, extractFeatures, detectSIFTFeatures, vl_sift
+% See also: getFeaturePoints, resizeImagesToLimits, imageDatastore
 
 arguments
     input (1, 1) struct
@@ -60,12 +59,9 @@ imagesOriginal = readall(imds);
 
 % Check if grayscale
 imagesOriginal = cellfun(@convertToRGB, imagesOriginal, 'UniformOutput', false);
-imageFiles = imagesOriginal;
 
 % Resize images respecting the aspect ratio
-if input.resizeImage
-    imageFiles = resizeImagesToLimits(imagesOriginal, input.heightLimit, input.widthLimit, 'fit');
-end
+imageFiles = resizeImagesToLimits(imagesOriginal, input.heightLimit, input.widthLimit, 'fit');
 
 [~, imageNames, ext] = fileparts(imds.Files);
 imageNames = strcat(imageNames, ext);
@@ -81,19 +77,19 @@ imagesProcessed = cell(1, numImgs);
 % Feature extraction
 parfor i = 1:numImgs
 
-    % Sequential mages
+    % Current image
     image = imageFiles{i};
 
     % Get size of the image
     imageSizes(i, :) = size(image);
 
-    % Stack images
+    % Store the image
     imagesProcessed{i} = image;
 
     % Get features and valid points
     [descriptors, points] = getFeaturePoints(input, image);
 
-    % Concatenate the descriptors and points
+    % Store the descriptors and points
     keypoints{i} = points;
     allDescriptors{i} = descriptors;
 end
@@ -130,8 +126,7 @@ function img = imreadAutoRotate(filename, input)
     %   IMG = IMREADAUTOROTATE(FILENAME, INPUT) reads the image at the path FILENAME,
     %   inspects available EXIF orientation metadata (if present), and returns
     %   IMG rotated and/or flipped so that it appears in the standard upright
-    %   orientation. The function preserves image class (e.g., uint8, uint16)
-    %   and alpha channel when possible.
+    %   orientation. The image class (e.g., uint8, uint16) is kept.
     %
     %   Syntax
     %   ------
@@ -147,32 +142,24 @@ function img = imreadAutoRotate(filename, input)
     %
     %   Outputs
     %   -------
-    %   img       - image array (MxN for grayscale, MxNx3 for RGB, MxNx4 when an
-    %               alpha channel is present) with orientation corrected.
+    %   img       - image array as returned by imread (e.g., MxN for grayscale,
+    %               MxNx3 for RGB) with orientation corrected.
     %
     %   Behavior / Notes
     %   ----------------
-    %   - The function uses imread to load the image and imfinfo (or equivalent)
-    %     to query EXIF metadata. If no orientation tag is found, the image is
-    %     returned unchanged.
+    %   - The function uses imread to load the image and imfinfo to query the
+    %     EXIF metadata. If imfinfo fails or finds no orientation tag, the image
+    %     is returned as stored.
     %   - EXIF orientation values and typical corrective actions:
     %       1: no change
     %       2: flip left-right (mirror horizontal)
     %       3: rotate 180 degrees
     %       4: flip up-down (mirror vertical)
-    %       5: transpose then rotate (mirror + rotate)
+    %       5: mirror horizontal, then rotate 90 degrees counterclockwise
     %       6: rotate 90 degrees clockwise
-    %       7: transverse then rotate (mirror + rotate)
-    %       8: rotate 270 degrees clockwise
-    %     The implementation maps these values to combinations of rot90,
-    %     flipud, and fliplr as appropriate.
-    %   - Alpha channel: if the image includes an alpha channel, the same
-    %     geometric transforms are applied to the alpha channel to preserve
-    %     transparency alignment.
-    %   - Class preservation: the output IMG retains the numeric class returned
-    %     by imread (e.g., uint8, uint16, single, double).
-    %   - Errors: if the file cannot be read or the path is invalid, the
-    %     function causes an error consistent with imread/imfinfo behavior.
+    %       7: mirror horizontal, then rotate 90 degrees clockwise
+    %       8: rotate 90 degrees counterclockwise
+    %   - Errors of imread, e.g., for a missing file, are not caught.
     %
     %   Examples
     %   --------
@@ -181,7 +168,7 @@ function img = imreadAutoRotate(filename, input)
     %
     %   See also
     %   --------
-    %   imread, imfinfo, rot90, fliplr, flipud
+    %   imread, imfinfo, rot90, flip
 
     arguments
         filename {mustBeTextScalar}
@@ -211,11 +198,11 @@ function img = imreadAutoRotate(filename, input)
                     case 4
                         img = flip(img, 1); % Vertical flip
                     case 5
-                        img = rot90(flip(img, 2), -1);
+                        img = rot90(flip(img, 2), 1); % Transpose
                     case 6
                         img = rot90(img, -1); % 90° CW (common for portrait)
                     case 7
-                        img = rot90(flip(img, 2), 1);
+                        img = rot90(flip(img, 2), -1); % Transverse
                     case 8
                         img = rot90(img, 1); % 90° CCW
                 end

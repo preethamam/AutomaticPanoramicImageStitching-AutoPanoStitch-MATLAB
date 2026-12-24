@@ -3,8 +3,8 @@ function imageFilesResized = resizeImagesToLimits(imageFiles, heightLimit, width
     %
     %   imageFilesResized = resizeImagesToLimits(imageFiles, heightLimit, widthLimit, mode)
     %
-    %   - Only runs if any input image exceeds [heightLimit,widthLimit].
-    %   - Otherwise, returns input unmodified.
+    %   - Images that all have the same size within [heightLimit,widthLimit] are
+    %     returned unmodified in every mode.
     %
     %   Modes:
     %     'fit'      : Isotropic fit within [Hlim,Wlim]. Images keep their own
@@ -12,7 +12,8 @@ function imageFilesResized = resizeImagesToLimits(imageFiles, heightLimit, width
     %                  NOT stretched to a common size: an anisotropic,
     %                  per-image stretch makes pixels non-square and breaks the
     %                  rotation + focal camera model (K = [f 0 cx; 0 f cy]),
-    %                  which shows up as ghosting / smeared seams.
+    %                  which shows up as ghosting / smeared seams. Images
+    %                  within the limits are not enlarged.
     %     'pad'      : Fit within, then pad to exactly [Hlim,Wlim].
     %     'fillcrop' : Cover [Hlim,Wlim], then center-crop to exactly [Hlim,Wlim].
     %
@@ -20,8 +21,8 @@ function imageFilesResized = resizeImagesToLimits(imageFiles, heightLimit, width
     %
     % Inputs
     %   imageFiles  - nonempty cell array of images (HxW or HxWxC)
-    %   heightLimit - maximum image height in pixels
-    %   widthLimit  - maximum image width in pixels
+    %   heightLimit - maximum image height in pixels, Inf for no limit ('fit' only)
+    %   widthLimit  - maximum image width in pixels, Inf for no limit ('fit' only)
     %   mode        - (optional) 'fit' (default) | 'pad' | 'fillcrop'
     %
     % Outputs
@@ -38,11 +39,11 @@ function imageFilesResized = resizeImagesToLimits(imageFiles, heightLimit, width
     if isempty(mode), mode = 'fit'; end
     mode = validatestring(mode, {'fit', 'pad', 'fillcrop'}, mfilename, 'mode', 4);
 
-    % -------- Early exit if nothing exceeds limits --------
+    % -------- Early exit: same size and within the limits --------
     initialSizes = cellfun(@size, imageFiles, 'UniformOutput', false);
     tooLarge = cellfun(@(s) (s(1) > heightLimit) || (s(2) > widthLimit), initialSizes);
     
-    % Check if image is small and same size
+    % No image exceeds the limits
     if ~any(tooLarge)
         % Only exit if all sizes are identical
         sizeMat = cell2mat(cellfun(@(s) s(1:2), initialSizes, 'UniformOutput', false));

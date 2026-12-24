@@ -20,17 +20,17 @@ function matches = featureMatchingGlobal(input, allDescriptors, numImg)
     %   input.Ratiothreshold : Lowe ratio threshold (e.g., 0.7–0.8)
     %   input.BFMatch        : (optional) force brute-force matcher
     %
-    %   allDescriptors{i}    : [Ni x D] descriptor matrix for image i
-    %                          single  -> float descriptors (SIFT, SURF)
-    %                          uint8   -> binary descriptors (ORB, AKAZE)
+    %   allDescriptors{i}    : descriptors of image i
+    %                          [Ni x D] matrix       -> float descriptors (SIFT, SURF)
+    %                          binaryFeatures object -> binary descriptors (ORB, BRISK)
     %
     %   numImg               : total number of images
     %
     %   OUTPUT
     %   ------
-    %   matches{i,j} : [M x 2] index pairs (local feature indices)
-    %                  representing matches between image i and j
-    %
+    %   matches{i,j} : for i<j, [M x 2] uint32 index pairs [index_i index_j] of
+    %                  the matches between image i and j; [] in all other cells.
+    %                  A match that is found from both images is listed twice.
 
     arguments
         input struct
@@ -76,7 +76,7 @@ function matches = featureMatchingGlobal(input, allDescriptors, numImg)
         allDesc = vertcat(allDescriptors{:}); % [totalF x D] single/double
     end
 
-    % ---- L2 normalize or keep unit8 -----------------------------------------
+    % ---- L2 normalize or keep uint8 -----------------------------------------
     if ~isBinary
         allDesc = single(allDesc); % ensure float
         allDesc = allDesc ./ sqrt(sum(allDesc .^ 2, 2) ...
@@ -97,8 +97,8 @@ function matches = featureMatchingGlobal(input, allDescriptors, numImg)
     end
 
     % ---- Query size ---------------------------------------------------------
-    % We need at least two *cross-image* neighbors after pruning,
-    % so k should be >= 2 (self + next-best)
+    % The ratio test needs at least two *cross-image* neighbors after pruning,
+    % and one of the k neighbors is the feature itself, so k should be >= 3
     Kq = k;
     % Kq = max(k, 2 * numImg);
     % Kq = max(k, numImg + 3);

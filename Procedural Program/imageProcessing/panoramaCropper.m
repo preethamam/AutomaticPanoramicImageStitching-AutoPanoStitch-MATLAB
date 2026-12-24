@@ -1,13 +1,13 @@
 function croppedImage = panoramaCropper(input, stitchedImage)
-    % PANORAMACROPPER Crop a stitched panorama to its content bounds.
-    %   croppedImage = panoramaCropper(input, stitchedImage) computes a tight
-    %   crop rectangle around the valid content of the stitched RGB image
-    %   stitchedImage by thresholding with respect to the canvas color and
-    %   returns the cropped image.
+    % PANORAMACROPPER Crop a stitched panorama to a rectangle without background.
+    %   croppedImage = panoramaCropper(input, stitchedImage) separates the content
+    %   from the background by thresholding with respect to the canvas color, and
+    %   returns the largest rectangle that lies completely inside the content.
+    %   Holes in the content count as content.
     %
     %   Inputs
     %   - input: struct with fields:
-    %       canvasColor        - "black" or "white" background for empty canvas.
+    %       canvasColor         - "black" or "white" background for empty canvas.
     %       blackRange          - Scalar in [0,255] threshold when canvasColor = "black".
     %       whiteRange          - Scalar in [0,255] threshold when canvasColor = "white".
     %       showCropBoundingBox - logical flag to visualize crop rectangle.
@@ -15,16 +15,16 @@ function croppedImage = panoramaCropper(input, stitchedImage)
     %   - stitchedImage: M-by-N-by-3 numeric RGB image to crop.
     %
     %   Output
-    %   - croppedImage: Cropped RGB image. If a valid crop cannot be computed
-    %     (e.g., due to holes in the background mask), the input image is
-    %     returned unchanged and a warning is issued.
+    %   - croppedImage: Cropped RGB image. If the image has only background, it
+    %     is returned unchanged and a warning is issued.
     %
     %   Notes
     %   - If showCropBoundingBox and displayPanoramas are both true, the crop
-    %     rectangle is drawn and exported to 'pano_bbox.jpg'.
+    %     rectangle is drawn and exported to 'pano_bbox.jpg' in the
+    %     current folder.
     %   - Assumes an 8-bit intensity range; thresholds are interpreted in [0,255].
     %
-    %   See also rgb2gray, imbinarize, imfill, imcomplement, rectangle, exportgraphics
+    %   See also cropNsavePanorama, imbinarize, imfill, exportgraphics
 
     arguments
         input (1, 1) struct
@@ -67,9 +67,8 @@ function croppedImage = panoramaCropper(input, stitchedImage)
     w = size(stitchedImage, 2);
     h = size(stitchedImage, 1);
 
-    % Convert the stitched image to grayscale and threshold it
-    % such that all pixels greater than zero are set to 255
-    % (foreground) while all others remain 0 (background)
+    % Convert the stitched image to grayscale and threshold it:
+    % true inside the images, false in the background
     gray = rgb2gray(stitchedImage);
 
     if canvasColor == "black"
@@ -79,20 +78,13 @@ function croppedImage = panoramaCropper(input, stitchedImage)
         BW = imcomplement(BW);
     end
 
-    % Find all external contours in the threshold image then find
-    % the *largest* contour which will be the contour/outline of
-    % the stitched image
+    % Dark or bright spots inside the images are not background
     BW2 = imfill(BW, 'holes');
 
-    % Canvas outer indices
-    canvasOuterIndices = BW2 == 0;
+    % One column per image row, so that the loop below reads memory in order
+    inside = double(BW2');
 
-    % Normalize the image to -1 and others
-    stitched = double(stitchedImage);
-    stitched(repmat(canvasOuterIndices, 1, 1, 3)) = -255;
-    stitched = stitched / 255.0;
-
-    % Get the crop indices
+    % Largest rectangle of content that ends at each row
     maxarea = 0;
     height = zeros(1, w);
     left = zeros(1, w);
@@ -105,17 +97,7 @@ function croppedImage = panoramaCropper(input, stitchedImage)
 
     for line = 1:h
 
-        for k = 1:w
-            p = stitched(line, k, :);
-            m = max(max(p(1), p(2)), p(3));
-
-            if m < 0
-                height(k) = 0;
-            else
-                height(k) = height(k) + 1; % find Color::NO
-            end
-
-        end
+        height = (height + 1) .* inside(:, line)'; % rows without background above each column
 
         for k = 1:w
             left(k) = k;
@@ -126,10 +108,10 @@ function croppedImage = panoramaCropper(input, stitchedImage)
 
         end
 
-        for k = w - 1:-1:1
+        for k = w:-1:1
             right(k) = k;
 
-            while (right(k) < w - 1 && (height(k) <= height(right(k) + 1)))
+            while (right(k) < w && (height(k) <= height(right(k) + 1)))
                 right(k) = right(right(k) + 1);
             end
 
@@ -150,22 +132,22 @@ function croppedImage = panoramaCropper(input, stitchedImage)
 
     end
 
-    % Crop indexes
-    cropH = hh + 1;
+    % Crop indexes: the rectangle fills rows nl-hh+1 to nl and columns ll to rr
+    cropH = hh;
     cropW = rr - ll + 1;
     offsetx = ll;
     offsety = nl - hh + 1;
 
     % Cropped image
-    try
-        croppedImage = stitchedImage(offsety:offsety + cropH, offsetx:offsetx + cropW, :);
-    catch
-        warning('Cannot crop the image. Image has background holes.');
+    if maxarea > 0
+        croppedImage = stitchedImage(offsety:nl, ll:rr, :);
+    else
+        warning('Cannot crop the image. It has only background.');
         croppedImage = stitchedImage;
     end
 
-    % Show tight bounding box
-    if (input.showCropBoundingBox && input.displayPanoramas)
+    % Show the crop rectangle
+    if (maxarea > 0 && input.showCropBoundingBox && input.displayPanoramas)
         figure('Name', 'Crop rectangle panorama image');
         imshow(stitchedImage);
         hold on

@@ -16,6 +16,7 @@ function [xLimitsOut, yLimitsOut] = outputLimitsScratch(tform, xLimitsIn, yLimit
     %   tform      - Transform to apply. Supported forms:
     %                  * 3x3 numeric matrix (homography; projective/affine)
     %                  * struct with field `.T` containing a 3x3 matrix
+    %                    Both matrices multiply column vectors: H * [x; y; 1]
     %                  * struct with field `.forward` containing a function_handle
     %                  * function_handle accepting either (XY) -> UV or (x,y) -> (u,v)
     %   xLimitsIn  - 1x2 vector [xmin xmax]
@@ -34,7 +35,7 @@ function [xLimitsOut, yLimitsOut] = outputLimitsScratch(tform, xLimitsIn, yLimit
     %
     % Notes:
     %   - For function handles, this routine first attempts a vectorized call
-    %%    of the form `UV = fwd(XY)` (N×2 -> N×2). If that call fails, it falls
+    %     of the form `UV = fwd(XY)` (N×2 -> N×2). If that call fails, it falls
     %   back to calling `fwd(x,y)`.
     %   - If all transformed points are NaN/Inf and 'IgnoreNaN' is true, outputs
     %     are returned as `[NaN NaN]`.

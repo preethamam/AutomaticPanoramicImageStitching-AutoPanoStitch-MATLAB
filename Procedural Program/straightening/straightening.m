@@ -1,27 +1,34 @@
 function straightenedTforms = straightening(input, ccbundlerTforms)
     % STRAIGHTENING Align camera rotations so the panorama appears upright.
-    %   straightenedTforms = straightening(ccbundlerTforms) computes a single
-    %   global rotation per connected component of cameras/images so that the
-    %   resulting panorama is visually upright. For each component, it derives
+    %   straightenedTforms = straightening(input, ccbundlerTforms) computes a
+    %   single global rotation per connected component of cameras/images so that
+    %   the resulting panorama is visually upright. For each component, it derives
     %   an "up" direction from the distribution of camera X-axes and rotates
     %   all cameras in that component by the same world-frame transform.
     %
     %   Input
-    %   - ccbundlerTforms: 1-by-K or K-by-1 cell array. Each cell contains a
-    %       nonempty struct array of cameras with field:
-    %         R — 3x3 numeric rotation matrix (world -> camera).
+    %   - input: struct with fields:
+    %         straightenPanoramas    - false returns the cameras unchanged.
+    %         straighteningUpangleT  - [t1 t2 t3] limits in degrees of the angle
+    %                                  between "up" and the world Y-axis.
+    %         straighteningThetaT    - limit in degrees of the global rotation.
+    %   - ccbundlerTforms: 1-by-K or K-by-1 cell array. Each cell is empty or
+    %       contains a struct array of cameras with fields:
+    %         R        - 3x3 numeric rotation matrix (world -> camera).
+    %         isPlanar - true for flat scenes, which are returned unchanged.
     %
     %   Output
-    %   - straightenedTforms: Cell array, same size as input, where each
-    %       contained struct array has updated R fields after straightening.
+    %   - straightenedTforms: 1-by-K cell array with the updated R fields; []
+    %       if ccbundlerTforms is empty or not a vector.
     %
     %   Method (high-level)
     %   - For each component, collect each camera's X-axis in world coords
     %     (row 1 of R). Find the least-variation direction via SVD; treat this
-    %     as the world "up". Average Z-axes to get a dominant horizontal
-    %     direction, then build an orthonormal world basis whose Y is up.
-    %     The transpose of this basis is the global rotation applied to all
-    %     cameras in that component.
+    %     as "up". Average Z-axes to get a dominant horizontal direction, then
+    %     build an orthonormal world basis S = [x up z] and replace the rotation
+    %     R of every camera in that component by R*S.
+    %   - "up" is the Y-axis of the straightened world. It points the same way as
+    %     the camera Y-axes, which is down in the images.
     %   - Vertical sweeps (X-axes nearly constant, Y-axes fanned out) have no
     %     well-defined least-variation direction. For these, "up" comes from
     %     the mean Y-axis made orthogonal to the mean X-axis, which levels the
@@ -32,8 +39,10 @@ function straightenedTforms = straightening(input, ccbundlerTforms)
     %     the computed up direction), a robust fallback is used to avoid
     %     zero-norm cross products; if this also fails, the identity transform
     %     is applied for that component.
+    %   - The cameras are left unchanged when the up-angle lies between t1 and
+    %     t3, or when it exceeds t2 and the rotation exceeds straighteningThetaT.
     %
-    %   See also svd, cross, norm
+    %   See also recognizePanoramas, svd, cross
 
     arguments
         input (1, 1) struct 
@@ -81,9 +90,9 @@ function straightenedTforms = straightening(input, ccbundlerTforms)
 
         cams = ccbundlerTforms{cc};
 
-         % Check if the panorama has translation
+        % Flat scenes have no rotation to straighten
         if cams(1).isPlanar || ~input.straightenPanoramas
-            % Store straightened cameras/images
+            % Keep the cameras as they are
             straightenedTforms{cc} = cams;
             continue, 
         end
@@ -94,16 +103,15 @@ function straightenedTforms = straightening(input, ccbundlerTforms)
         [~, ~, V] = svd(C);
         up = V(:, end); % "up" direction (smallest singular)
 
-        % Check if "up" is actually pointing down, and flip if necessary
-        % Robust heuristic: "up" should be opposite to the average camera Y-axis
-        % (camera Y-axis points down in the image, so world "up" should be opposite)
+        % The SVD leaves the sign of "up" open. It becomes the world Y-axis, so
+        % it must point the same way as the average camera Y-axis (down in the
+        % images)
         Yaxes = cell2mat(arrayfun(@(c) c.R(2, 1:3)', cams, 'UniformOutput', false));
         avgY = mean(Yaxes, 2);
         avgY = avgY / norm(avgY);
 
         if dot(up, avgY) < 0
-            % "up" is anti-aligned with camera Y (which points down)
-            % This means "up" is pointing down in the world, so flip it
+            % Opposite to the camera Y-axes: flip it
             up = -up;
         end
 
@@ -158,7 +166,7 @@ function straightenedTforms = straightening(input, ccbundlerTforms)
                 zhat = zhat / norm(zhat);
                 % World basis whose Y is "up"
                 B = [xhat, up, zhat];
-                % Global rotation that maps this basis to canonical axes
+                % R * B gives the rotations relative to this basis
                 S = B; % global rotation we want
             end
 
