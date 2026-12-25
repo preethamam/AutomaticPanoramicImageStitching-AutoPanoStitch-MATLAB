@@ -80,8 +80,8 @@ function [cameras, seed] = bundleAdjustmentRKfFast(input, numMatches, matches, k
     %                         Flat scenes use bundleAdjustmentHFast, which sets
     %                         cameras(:).isPlanar = true and .H2refined
     %                         (renderPanorama then uses the planar path).
-    %     'PlanarFocalRatio' (5) and 'PlanarMaxSpanDeg' (60): planar when
-    %                         f / image size > 5 (per-image FOV < ~11 deg) and
+    %     'PlanarFocalRatio' (4) and 'PlanarMaxSpanDeg' (60): planar when
+    %                         f / image size > 4 (per-image FOV < ~14 deg) and
     %                         the panorama spans < 60 deg. Switches early
     %                         (mid-run) only if f has also doubled.
     %
@@ -130,7 +130,7 @@ function [cameras, seed] = bundleAdjustmentRKfFast(input, numMatches, matches, k
     addParameter(p, 'MaxLMItersPerStep', 10, @(x) x > 0);
     addParameter(p, 'CameraMotion', 'auto', @(x) ismember(x, ...
         {'auto', 'rotating', 'planar', 'planarSkew', 'planarPerspective', 'translation'}));
-    addParameter(p, 'PlanarFocalRatio', 5, @(x) x > 0);     % f / image size (FOV < ~11 deg)
+    addParameter(p, 'PlanarFocalRatio', 4, @(x) x > 0);     % f / image size (FOV < ~14 deg)
     addParameter(p, 'PlanarMaxSpanDeg', 60, @(x) x > 0);    % total panorama span
     parse(p, varargin{:});
     opts = p.Results;
