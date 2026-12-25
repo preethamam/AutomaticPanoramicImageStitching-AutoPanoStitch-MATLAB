@@ -19,6 +19,228 @@ AutoPanoStitch is an automatic panorama stitching package which is native to MAT
 | Stitched image | ![result_26](assets/grand_canyon_01.jpeg) |
 | Cropped image  | ![cropped](assets/grand_canyon_02.jpeg)   |
 
+# Comparison with other stitching programs
+
+The same image sets stitched with AutoPanoStitch, [AutoStitch](https://matthewalunbrown.com/autostitch/autostitch.htm), the [OpenCV Stitcher](https://docs.opencv.org/4.x/d2/d8d/classcv_1_1Stitcher.html) and [OpenPano](https://github.com/ppwwyyxx/OpenPano). These are selected examples, not a benchmark: the first three sets work in every program, and the others show where the results differ. The images are reduced in size but not cropped or retouched. Click one to enlarge it.
+
+<table>
+  <tr>
+    <th width="25%">AutoPanoStitch</th>
+    <th width="25%">AutoStitch</th>
+    <th width="25%">OpenCV Stitcher</th>
+    <th width="25%">OpenPano</th>
+  </tr>
+  <tr>
+    <td colspan="4"><b>Grand Canyon</b>, 35 images. All four programs stitch the set.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="assets/comparison/grand_canyon_autopanostitch.jpeg"><img src="assets/comparison/grand_canyon_autopanostitch.jpeg" width="200" alt="Grand Canyon, AutoPanoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/grand_canyon_autostitch.jpeg"><img src="assets/comparison/grand_canyon_autostitch.jpeg" width="200" alt="Grand Canyon, AutoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/grand_canyon_opencv.jpeg"><img src="assets/comparison/grand_canyon_opencv.jpeg" width="200" alt="Grand Canyon, OpenCV Stitcher"></a></td>
+    <td align="center"><a href="assets/comparison/grand_canyon_openpano.jpeg"><img src="assets/comparison/grand_canyon_openpano.jpeg" width="200" alt="Grand Canyon, OpenPano"></a></td>
+  </tr>
+  <tr>
+    <td colspan="4"><b>Rainier</b>, 12 images. All four programs stitch the set.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="assets/comparison/rainier_autopanostitch.jpeg"><img src="assets/comparison/rainier_autopanostitch.jpeg" width="200" alt="Rainier, AutoPanoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/rainier_autostitch.jpeg"><img src="assets/comparison/rainier_autostitch.jpeg" width="200" alt="Rainier, AutoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/rainier_opencv.jpeg"><img src="assets/comparison/rainier_opencv.jpeg" width="200" alt="Rainier, OpenCV Stitcher"></a></td>
+    <td align="center"><a href="assets/comparison/rainier_openpano.jpeg"><img src="assets/comparison/rainier_openpano.jpeg" width="200" alt="Rainier, OpenPano"></a></td>
+  </tr>
+  <tr>
+    <td colspan="4"><b>Castle building</b>, 5 images. All four programs stitch the set. The OpenCV Stitcher leaves a darker patch in the sky.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="assets/comparison/castle_building_autopanostitch.jpeg"><img src="assets/comparison/castle_building_autopanostitch.jpeg" width="200" alt="Castle building, AutoPanoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/castle_building_autostitch.jpeg"><img src="assets/comparison/castle_building_autostitch.jpeg" width="200" alt="Castle building, AutoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/castle_building_opencv.jpeg"><img src="assets/comparison/castle_building_opencv.jpeg" width="200" alt="Castle building, OpenCV Stitcher"></a></td>
+    <td align="center"><a href="assets/comparison/castle_building_openpano.jpeg"><img src="assets/comparison/castle_building_openpano.jpeg" width="200" alt="Castle building, OpenPano"></a></td>
+  </tr>
+  <tr>
+    <td colspan="4"><b>Half Dome</b>, 14 images. OpenCV Stitcher: Half Dome appears twice, and the right side is misplaced.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="assets/comparison/half_dome_autopanostitch.jpeg"><img src="assets/comparison/half_dome_autopanostitch.jpeg" width="200" alt="Half Dome, AutoPanoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/half_dome_autostitch.jpeg"><img src="assets/comparison/half_dome_autostitch.jpeg" width="200" alt="Half Dome, AutoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/half_dome_opencv.jpeg"><img src="assets/comparison/half_dome_opencv.jpeg" width="200" alt="Half Dome, OpenCV Stitcher"></a></td>
+    <td align="center"><a href="assets/comparison/half_dome_openpano.jpeg"><img src="assets/comparison/half_dome_openpano.jpeg" width="200" alt="Half Dome, OpenPano"></a></td>
+  </tr>
+  <tr>
+    <td colspan="4"><b>Yosemite</b>, 4 images. OpenCV Stitcher: the right side is incomplete, with a visible seam.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="assets/comparison/yosemite_autopanostitch.jpeg"><img src="assets/comparison/yosemite_autopanostitch.jpeg" width="200" alt="Yosemite, AutoPanoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/yosemite_autostitch.jpeg"><img src="assets/comparison/yosemite_autostitch.jpeg" width="200" alt="Yosemite, AutoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/yosemite_opencv.jpeg"><img src="assets/comparison/yosemite_opencv.jpeg" width="200" alt="Yosemite, OpenCV Stitcher"></a></td>
+    <td align="center"><a href="assets/comparison/yosemite_openpano.jpeg"><img src="assets/comparison/yosemite_openpano.jpeg" width="200" alt="Yosemite, OpenPano"></a></td>
+  </tr>
+  <tr>
+    <td colspan="4"><b>Newspaper (flat scan)</b>, 4 images. OpenCV Stitcher: parts are repeated and the right side is missing. OpenPano: the page is curved and the text is doubled.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="assets/comparison/newspaper_autopanostitch.jpeg"><img src="assets/comparison/newspaper_autopanostitch.jpeg" width="200" alt="Newspaper (flat scan), AutoPanoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/newspaper_autostitch.jpeg"><img src="assets/comparison/newspaper_autostitch.jpeg" width="200" alt="Newspaper (flat scan), AutoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/newspaper_opencv.jpeg"><img src="assets/comparison/newspaper_opencv.jpeg" width="155" alt="Newspaper (flat scan), OpenCV Stitcher"></a></td>
+    <td align="center"><a href="assets/comparison/newspaper_openpano.jpeg"><img src="assets/comparison/newspaper_openpano.jpeg" width="200" alt="Newspaper (flat scan), OpenPano"></a></td>
+  </tr>
+  <tr>
+    <td colspan="4"><b>Timestep 1 (parallax)</b>, 6 images. AutoStitch and OpenPano: objects are blurred or appear several times.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="assets/comparison/timestep_1_autopanostitch.jpeg"><img src="assets/comparison/timestep_1_autopanostitch.jpeg" width="200" alt="Timestep 1 (parallax), AutoPanoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/timestep_1_autostitch.jpeg"><img src="assets/comparison/timestep_1_autostitch.jpeg" width="200" alt="Timestep 1 (parallax), AutoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/timestep_1_opencv.jpeg"><img src="assets/comparison/timestep_1_opencv.jpeg" width="200" alt="Timestep 1 (parallax), OpenCV Stitcher"></a></td>
+    <td align="center"><a href="assets/comparison/timestep_1_openpano.jpeg"><img src="assets/comparison/timestep_1_openpano.jpeg" width="200" alt="Timestep 1 (parallax), OpenPano"></a></td>
+  </tr>
+  <tr>
+    <td colspan="4"><b>Stanford 1</b>, 3 images. AutoStitch: the panorama is tilted. OpenPano: the panorama is badly distorted.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="assets/comparison/stanford_1_autopanostitch.jpeg"><img src="assets/comparison/stanford_1_autopanostitch.jpeg" width="200" alt="Stanford 1, AutoPanoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/stanford_1_autostitch.jpeg"><img src="assets/comparison/stanford_1_autostitch.jpeg" width="200" alt="Stanford 1, AutoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/stanford_1_opencv.jpeg"><img src="assets/comparison/stanford_1_opencv.jpeg" width="200" alt="Stanford 1, OpenCV Stitcher"></a></td>
+    <td align="center"><a href="assets/comparison/stanford_1_openpano.jpeg"><img src="assets/comparison/stanford_1_openpano.jpeg" width="200" alt="Stanford 1, OpenPano"></a></td>
+  </tr>
+  <tr>
+    <td colspan="4"><b>NSH (360°)</b>, 36 images. AutoStitch: some images are misaligned and blurred.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="assets/comparison/nsh_autopanostitch.jpeg"><img src="assets/comparison/nsh_autopanostitch.jpeg" width="200" alt="NSH (360°), AutoPanoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/nsh_autostitch.jpeg"><img src="assets/comparison/nsh_autostitch.jpeg" width="200" alt="NSH (360°), AutoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/nsh_opencv.jpeg"><img src="assets/comparison/nsh_opencv.jpeg" width="200" alt="NSH (360°), OpenCV Stitcher"></a></td>
+    <td align="center"><a href="assets/comparison/nsh_openpano.jpeg"><img src="assets/comparison/nsh_openpano.jpeg" width="200" alt="NSH (360°), OpenPano"></a></td>
+  </tr>
+  <tr>
+    <td colspan="4"><b>University of Washington (360°)</b>, 18 images. AutoStitch and OpenPano: the panorama is badly distorted. OpenCV Stitcher: visible brightness bands.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="assets/comparison/uwashington_autopanostitch.jpeg"><img src="assets/comparison/uwashington_autopanostitch.jpeg" width="200" alt="University of Washington (360°), AutoPanoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/uwashington_autostitch.jpeg"><img src="assets/comparison/uwashington_autostitch.jpeg" width="200" alt="University of Washington (360°), AutoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/uwashington_opencv.jpeg"><img src="assets/comparison/uwashington_opencv.jpeg" width="200" alt="University of Washington (360°), OpenCV Stitcher"></a></td>
+    <td align="center"><a href="assets/comparison/uwashington_openpano.jpeg"><img src="assets/comparison/uwashington_openpano.jpeg" width="44" alt="University of Washington (360°), OpenPano"></a></td>
+  </tr>
+  <tr>
+    <td colspan="4"><b>CMU2 (360°)</b>, 13 images. AutoStitch: the result is almost entirely white. OpenCV Stitcher: the panorama is broken into tilted parts. OpenPano: no result.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="assets/comparison/cmu2_autopanostitch.jpeg"><img src="assets/comparison/cmu2_autopanostitch.jpeg" width="200" alt="CMU2 (360°), AutoPanoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/cmu2_autostitch.jpeg"><img src="assets/comparison/cmu2_autostitch.jpeg" width="200" alt="CMU2 (360°), AutoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/cmu2_opencv.jpeg"><img src="assets/comparison/cmu2_opencv.jpeg" width="200" alt="CMU2 (360°), OpenCV Stitcher"></a></td>
+    <td align="center">No result</td>
+  </tr>
+  <tr>
+    <td colspan="4"><b>CMU0 (360°)</b>, 38 images. AutoStitch: the result is almost entirely white. OpenPano: the images are badly distorted and mixed together.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="assets/comparison/cmu0_autopanostitch.jpeg"><img src="assets/comparison/cmu0_autopanostitch.jpeg" width="200" alt="CMU0 (360°), AutoPanoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/cmu0_autostitch.jpeg"><img src="assets/comparison/cmu0_autostitch.jpeg" width="200" alt="CMU0 (360°), AutoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/cmu0_opencv.jpeg"><img src="assets/comparison/cmu0_opencv.jpeg" width="200" alt="CMU0 (360°), OpenCV Stitcher"></a></td>
+    <td align="center"><a href="assets/comparison/cmu0_openpano.jpeg"><img src="assets/comparison/cmu0_openpano.jpeg" width="200" alt="CMU0 (360°), OpenPano"></a></td>
+  </tr>
+  <tr>
+    <td colspan="4"><b>Tall buildings</b>, 5 images. AutoStitch: the panorama lies on its side. OpenPano: the panorama is badly distorted.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="assets/comparison/tall_buildings_autopanostitch.jpeg"><img src="assets/comparison/tall_buildings_autopanostitch.jpeg" width="190" alt="Tall buildings, AutoPanoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/tall_buildings_autostitch.jpeg"><img src="assets/comparison/tall_buildings_autostitch.jpeg" width="132" alt="Tall buildings, AutoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/tall_buildings_opencv.jpeg"><img src="assets/comparison/tall_buildings_opencv.jpeg" width="200" alt="Tall buildings, OpenCV Stitcher"></a></td>
+    <td align="center"><a href="assets/comparison/tall_buildings_openpano.jpeg"><img src="assets/comparison/tall_buildings_openpano.jpeg" width="170" alt="Tall buildings, OpenPano"></a></td>
+  </tr>
+  <tr>
+    <td colspan="4"><b>UCSB4 (about 350°)</b>, 14 images. OpenPano: the panorama is broken into distorted parts. OpenCV Stitcher: the uncovered gap cuts off a piece at the right end.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="assets/comparison/ucsb4_autopanostitch.jpeg"><img src="assets/comparison/ucsb4_autopanostitch.jpeg" width="200" alt="UCSB4 (about 350°), AutoPanoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/ucsb4_autostitch.jpeg"><img src="assets/comparison/ucsb4_autostitch.jpeg" width="200" alt="UCSB4 (about 350°), AutoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/ucsb4_opencv.jpeg"><img src="assets/comparison/ucsb4_opencv.jpeg" width="200" alt="UCSB4 (about 350°), OpenCV Stitcher"></a></td>
+    <td align="center"><a href="assets/comparison/ucsb4_openpano.jpeg"><img src="assets/comparison/ucsb4_openpano.jpeg" width="94" alt="UCSB4 (about 350°), OpenPano"></a></td>
+  </tr>
+  <tr>
+    <td colspan="4"><b>Tiburon beach pier (360°)</b>, 23 images. OpenCV Stitcher: a ragged black gap and blurred seams.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="assets/comparison/tiburon_beach_pier_1_autopanostitch.jpeg"><img src="assets/comparison/tiburon_beach_pier_1_autopanostitch.jpeg" width="200" alt="Tiburon beach pier (360°), AutoPanoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/tiburon_beach_pier_1_autostitch.jpeg"><img src="assets/comparison/tiburon_beach_pier_1_autostitch.jpeg" width="200" alt="Tiburon beach pier (360°), AutoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/tiburon_beach_pier_1_opencv.jpeg"><img src="assets/comparison/tiburon_beach_pier_1_opencv.jpeg" width="200" alt="Tiburon beach pier (360°), OpenCV Stitcher"></a></td>
+    <td align="center"><a href="assets/comparison/tiburon_beach_pier_1_openpano.jpeg"><img src="assets/comparison/tiburon_beach_pier_1_openpano.jpeg" width="200" alt="Tiburon beach pier (360°), OpenPano"></a></td>
+  </tr>
+  <tr>
+    <td colspan="4"><b>Mountain 3</b>, 4 images. OpenCV Stitcher: the panorama is strongly stretched sideways.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="assets/comparison/mountain_3_autopanostitch.jpeg"><img src="assets/comparison/mountain_3_autopanostitch.jpeg" width="200" alt="Mountain 3, AutoPanoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/mountain_3_autostitch.jpeg"><img src="assets/comparison/mountain_3_autostitch.jpeg" width="200" alt="Mountain 3, AutoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/mountain_3_opencv.jpeg"><img src="assets/comparison/mountain_3_opencv.jpeg" width="200" alt="Mountain 3, OpenCV Stitcher"></a></td>
+    <td align="center"><a href="assets/comparison/mountain_3_openpano.jpeg"><img src="assets/comparison/mountain_3_openpano.jpeg" width="200" alt="Mountain 3, OpenPano"></a></td>
+  </tr>
+  <tr>
+    <td colspan="4"><b>Hanging Temple</b>, 2 images. AutoStitch: the panorama is steeply tilted. OpenCV Stitcher: the panorama is distorted beyond recognition. OpenPano: no result.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="assets/comparison/hanging_autopanostitch.jpeg"><img src="assets/comparison/hanging_autopanostitch.jpeg" width="200" alt="Hanging Temple, AutoPanoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/hanging_autostitch.jpeg"><img src="assets/comparison/hanging_autostitch.jpeg" width="143" alt="Hanging Temple, AutoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/hanging_opencv.jpeg"><img src="assets/comparison/hanging_opencv.jpeg" width="200" alt="Hanging Temple, OpenCV Stitcher"></a></td>
+    <td align="center">No result</td>
+  </tr>
+  <tr>
+    <td colspan="4"><b>ZirconBSE (microscope scan)</b>, 4 images. AutoStitch: only part of the scan is stitched. OpenCV Stitcher: the scan is badly distorted, with overlapping grains. OpenPano: no result.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="assets/comparison/zircon_bse_autopanostitch.jpeg"><img src="assets/comparison/zircon_bse_autopanostitch.jpeg" width="200" alt="ZirconBSE (microscope scan), AutoPanoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/zircon_bse_autostitch.jpeg"><img src="assets/comparison/zircon_bse_autostitch.jpeg" width="200" alt="ZirconBSE (microscope scan), AutoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/zircon_bse_opencv.jpeg"><img src="assets/comparison/zircon_bse_opencv.jpeg" width="200" alt="ZirconBSE (microscope scan), OpenCV Stitcher"></a></td>
+    <td align="center">No result</td>
+  </tr>
+  <tr>
+    <td colspan="4"><b>Faculty of Arts and Design I (360°)</b>, 56 images. OpenCV Stitcher: the left side is misplaced, with ground above the sky. OpenPano: no result.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="assets/comparison/faculty_of_arts_and_design_1_autopanostitch.jpeg"><img src="assets/comparison/faculty_of_arts_and_design_1_autopanostitch.jpeg" width="200" alt="Faculty of Arts and Design I (360°), AutoPanoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/faculty_of_arts_and_design_1_autostitch.jpeg"><img src="assets/comparison/faculty_of_arts_and_design_1_autostitch.jpeg" width="200" alt="Faculty of Arts and Design I (360°), AutoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/faculty_of_arts_and_design_1_opencv.jpeg"><img src="assets/comparison/faculty_of_arts_and_design_1_opencv.jpeg" width="200" alt="Faculty of Arts and Design I (360°), OpenCV Stitcher"></a></td>
+    <td align="center">No result</td>
+  </tr>
+  <tr>
+    <td colspan="4"><b>Baker Beach (360°)</b>, 20 images. OpenCV Stitcher: parts of the horizon are misplaced, with visible seams. OpenPano: no result.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="assets/comparison/baker_beach_autopanostitch.jpeg"><img src="assets/comparison/baker_beach_autopanostitch.jpeg" width="200" alt="Baker Beach (360°), AutoPanoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/baker_beach_autostitch.jpeg"><img src="assets/comparison/baker_beach_autostitch.jpeg" width="200" alt="Baker Beach (360°), AutoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/baker_beach_opencv.jpeg"><img src="assets/comparison/baker_beach_opencv.jpeg" width="200" alt="Baker Beach (360°), OpenCV Stitcher"></a></td>
+    <td align="center">No result</td>
+  </tr>
+  <tr>
+    <td colspan="4"><b>Bridge</b>, 2 images. OpenCV Stitcher: no result. OpenPano: the panorama is badly distorted.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="assets/comparison/bridge_autopanostitch.jpeg"><img src="assets/comparison/bridge_autopanostitch.jpeg" width="200" alt="Bridge, AutoPanoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/bridge_autostitch.jpeg"><img src="assets/comparison/bridge_autostitch.jpeg" width="200" alt="Bridge, AutoStitch"></a></td>
+    <td align="center">No result</td>
+    <td align="center"><a href="assets/comparison/bridge_openpano.jpeg"><img src="assets/comparison/bridge_openpano.jpeg" width="200" alt="Bridge, OpenPano"></a></td>
+  </tr>
+  <tr>
+    <td colspan="4"><b>Prague (flat map)</b>, 2 images. OpenCV Stitcher: no result. OpenPano: the map is bent and distorted.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="assets/comparison/prague_autopanostitch.jpeg"><img src="assets/comparison/prague_autopanostitch.jpeg" width="84" alt="Prague (flat map), AutoPanoStitch"></a></td>
+    <td align="center"><a href="assets/comparison/prague_autostitch.jpeg"><img src="assets/comparison/prague_autostitch.jpeg" width="88" alt="Prague (flat map), AutoStitch"></a></td>
+    <td align="center">No result</td>
+    <td align="center"><a href="assets/comparison/prague_openpano.jpeg"><img src="assets/comparison/prague_openpano.jpeg" width="200" alt="Prague (flat map), OpenPano"></a></td>
+  </tr>
+</table>
+
+## Conclusion
+
+All four programs handle ordinary sets with good overlap, such as Grand Canyon and Rainier. They differ on the harder sets: 360° panoramas, flat scans, parallax and sets of only a few images.
+
+* **AutoPanoStitch** gives a complete, usable panorama for every set in the table, including the flat scans and 360° panoramas. It is not perfect: large sets are slow to align, and difficult sets can still show artifacts. For example, its panorama of the Yellowstone 2 set (not shown) slopes down to the right. See [Known issues](#known-issues).
+* **AutoStitch** is the closest to AutoPanoStitch in these examples and also handles most of the flat scans. Its main problems are tilted panoramas (Stanford 1, Hanging Temple), blurred objects where there is parallax (Timestep 1) and failures on some 360° sets (CMU0, CMU2, University of Washington).
+* **OpenCV Stitcher** keeps close objects sharp (Timestep 1) and the horizon level (Stanford 1). Its main problems are misplaced or repeated parts (Half Dome, Newspaper, Baker Beach) and visible changes in brightness (University of Washington).
+* **OpenPano** works well on ordinary sets and on some 360° sets (NSH, Tiburon beach pier). On the harder sets, it often gives a badly distorted panorama or no result, and close objects can appear several times (Timestep 1).
+
+In these examples, AutoPanoStitch is the most reliable of the four. They were chosen to show differences, so they do not measure how often each program fails, and other settings or versions may give different results.
+
 # Requirements
 
 * MATLAB (developed and tested with R2025b)
@@ -344,6 +566,8 @@ Below are some samples from the datasets. There are 150+ `panorama` or `image st
 
 ## Version history
 
+* [AutoPanoStitch release 3.4.1](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch-MATLAB/releases/tag/3.4.1):
+  * The README compares AutoPanoStitch with AutoStitch, the OpenCV Stitcher and OpenPano on 22 image sets, with a conclusion for each program. The code is unchanged since release 3.4.0.
 * [AutoPanoStitch release 3.4.0](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch-MATLAB/releases/tag/3.4.0):
   * `input.cameraMotion = 'auto'` chooses the planar motion of a flat scan with the Bayesian information criterion (BIC): `'translation'`, `'planar'`, `'planarSkew'` or `'planarPerspective'`. Before, it always used `'planarPerspective'`, which made images drift in size on scans without perspective, such as microscope strips. File names contain the chosen motion.
   * `input.cameraMotion = 'auto'` detects flat scans more reliably: the limit for focal length / image size is 4 instead of 5. A narrow panorama of a rotating camera with a long lens (about 145 mm or more, full-frame equivalent) can be taken for a flat scan. Use `'rotating'` for it.
