@@ -70,8 +70,8 @@ function [cameras, seed] = bundleAdjustmentRKfFast(input, numMatches, matches, k
     %     'CameraMotion' ('auto'): how the camera moved.
     %       'auto'              - rotation model, but detect a camera
     %                             TRANSLATING over a flat scene (the focal
-    %                             length runs away) and switch to
-    %                             'planarPerspective'
+    %                             length runs away) and switch to the flat
+    %                             motion with the lowest BIC (chooseFlatModel)
     %       'rotating'          - rotation model, never switch
     %       'planar'            - flat scene: shift, rotation and scale
     %       'planarSkew'        - flat scene: affine
@@ -97,7 +97,8 @@ function [cameras, seed] = bundleAdjustmentRKfFast(input, numMatches, matches, k
     %
     % Outputs
     %   cameras - 1xN struct array with fields f, K, R, isPlanar and H2seed,
-    %             and cx, cy (rotation model) or H2refined (planar panoramas)
+    %             and cx, cy (rotation model) or H2refined and flatMotion, the
+    %             name of the fitted flat motion (planar panoramas)
     %   seed    - index of the reference image
     %
     % See also initializeCameraMatrices, bundleAdjustmentHFast
@@ -263,7 +264,7 @@ function [cameras, seed] = bundleAdjustmentRKfFast(input, numMatches, matches, k
             if isPlanar && median([cameras(initialized).f]) > 2 * f0
                 fprintf('Early switch to PLANAR (translating camera): f grew %.0f -> %.0f px, f/size = %.1f (per-image FOV %.1f deg), span %.1f deg.\n', ...
                     f0, median([cameras(initialized).f]), fr, 2 * atand(0.5 / fr), span);
-                camsP = switchToPlanar(planarArgs{:}, 'projective');
+                camsP = chooseFlatModel(planarArgs{:});
                 if planarSolutionSane(camsP, imageSizes)
                     cameras = camsP;
                     return
@@ -297,7 +298,7 @@ function [cameras, seed] = bundleAdjustmentRKfFast(input, numMatches, matches, k
             if isPlanar
                 fprintf('Final solution looks planar (translating camera): f/size = %.1f (per-image FOV %.1f deg), span %.1f deg.\n', ...
                     fr, 2 * atand(0.5 / fr), span);
-                camsP = switchToPlanar(planarArgs{:}, 'projective');
+                camsP = chooseFlatModel(planarArgs{:});
                 if planarSolutionSane(camsP, imageSizes)
                     cameras = camsP;
                 else
@@ -455,6 +456,68 @@ function cameras = adjustFlatScene(input, pairs, imageSizes, initialTforms, seed
         'The images do not fit the camera motion ''%s'' well. The panorama may be distorted.', opts.CameraMotion);
 end
 
+function cameras = chooseFlatModel(input, pairs, imageSizes, initialTforms, seed, N, numMatches, opts)
+    % CHOOSEFLATMODEL Fit the four flat motions and keep the best one by BIC.
+    %   cameras = chooseFlatModel(input, pairs, imageSizes, ...
+    %       initialTforms, seed, N, numMatches, opts)
+    %   A homography always fits best, but on scans without perspective its
+    %   extra parameters only fit noise and make the images drift in size. The
+    %   Bayesian information criterion charges log(n) for every parameter:
+    %       BIC = cost / sigma^2 + p * (images - 1) * log(n)
+    %   cost is the Huber cost over the same n residuals for all models, and p
+    %   the parameters per image. All models share one noise level sigma: the
+    %   error of the homography, but at least 0.5 px. Differences below 10 are
+    %   no clear evidence, so the simplest model within 10 of the lowest BIC
+    %   is kept.
+    %
+    % Inputs
+    %   input         - pipeline options struct
+    %   pairs         - struct array of image pairs from buildPairs
+    %   imageSizes    - Nx3 array [height width channels]
+    %   initialTforms - NxN cell array of pairwise homographies (j -> i)
+    %   seed          - index of the reference image
+    %   N             - number of images
+    %   numMatches    - NxN matrix of match counts
+    %   opts          - parsed bundleAdjustmentRKfFast options
+    %
+    % Outputs
+    %   cameras - 1xN struct array with H2refined set and isPlanar = true
+
+    arguments
+        input (1, 1) struct
+        pairs (1, :) struct
+        imageSizes (:, 3) double {mustBeFinite}
+        initialTforms (:, :) cell
+        seed (1, 1) double {mustBeInteger, mustBePositive}
+        N (1, 1) double {mustBeInteger, mustBePositive}
+        numMatches (:, :) double {mustBeFinite, mustBeNonnegative}
+        opts (1, 1) struct
+    end
+
+    models = {'translation', 'similarity', 'affine', 'projective'};     % simplest first
+    numParams = [2, 4, 6, 8];                                           % per image
+    minSigma = 0.5;                                                     % keypoint noise in pixels
+    minDifference = 10;                                                 % smaller BIC differences are ties
+
+    candidates = cell(1, 4);
+    cost = zeros(1, 4);
+    for k = 1:4
+        [candidates{k}, info] = switchToPlanar(input, pairs, imageSizes, initialTforms, ...
+            seed, N, numMatches, opts, models{k});
+        cost(k) = info.cost;
+    end
+
+    n = 2 * info.numResiduals;                  % x and y of every measured point
+    sigma = max(minSigma, sqrt(cost(4) / n));
+    bic = cost / sigma ^ 2 + numParams * (numel(info.order) - 1) * log(n);
+    best = find(bic - min(bic) < minDifference, 1);
+    if isempty(best), best = 4; end             % no usable score: homography
+    cameras = candidates{best};
+
+    fprintf('Flat motion chosen by BIC: %s (above the lowest BIC: %s).\n', cameras(1).flatMotion, ...
+        strjoin(compose('%s %.0f', string(models(:)), bic(:) - min(bic)), ', '));
+end
+
 function [cameras, info] = switchToPlanar(input, pairs, imageSizes, initialTforms, seed, N, numMatches, opts, model)
     % SWITCHTOPLANAR Run bundle adjustment with a flat-scene model.
     %   [cameras, info] = switchToPlanar(input, pairs, imageSizes, ...
@@ -474,7 +537,8 @@ function [cameras, info] = switchToPlanar(input, pairs, imageSizes, initialTform
     %   model         - 'projective' | 'affine' | 'similarity' | 'translation'
     %
     % Outputs
-    %   cameras - 1xN struct array with H2refined set and isPlanar = true
+    %   cameras - 1xN struct array with H2refined and flatMotion set and
+    %             isPlanar = true
     %   info    - statistics from bundleAdjustmentHFast
 
     arguments
@@ -501,6 +565,15 @@ function [cameras, info] = switchToPlanar(input, pairs, imageSizes, initialTform
         'MaxMatches', opts.MaxMatches, 'SubsampleMode', 'random');
     [cameras.H2refined] = H2refined{:};
     [cameras.isPlanar] = deal(true);          % renderPanorama uses the planar path
+
+    switch model                              % same names as input.cameraMotion
+        case 'projective', flatMotion = 'planarPerspective';
+        case 'affine', flatMotion = 'planarSkew';
+        case 'similarity', flatMotion = 'planar';
+        case 'translation', flatMotion = 'translation';
+    end
+
+    [cameras.flatMotion] = deal(flatMotion);
 end
 
 %==========================================================================

@@ -143,7 +143,7 @@ input.straighteningThetaT = 90;                         % Rotation angle thresho
 
 % Camera motion and projection
 input.cameraMotion = 'auto';                            % How the camera moved between the images:
-                                                        % 'auto'              - rotating, or planarPerspective if a flat scan is detected
+                                                        % 'auto'              - rotating, or the best of the four flat motions if a flat scan is detected
                                                         % 'rotating'          - camera turns on the spot (3 angles and focal length)
                                                         %                       (perspective: use with panoramaProjection = "planar")
                                                         % 'planar'            - also Similarity. Flat scene: shift, rotation and scale (collage)
@@ -240,14 +240,14 @@ This program produces the projections listed below. The inputs for feature extra
 
 | `input.cameraMotion`  | Image Composite Editor        | Model                                             | Use it for                                  | Changes to each image                                                  |
 | ----------------------- | ------------------------------ | ------------------------------------------------- | ------------------------------------------- | ---------------------------------------------------------------------- |
-| `'auto'` (default)    | Auto-detect                    | Rotation or projective                            | Mixed image sets                            | Rotating camera, or `'planarPerspective'` if a flat scan is detected |
+| `'auto'` (default)    | Auto-detect                    | Rotation, or one of the planar models below       | Mixed image sets                            | Rotating camera, or the best planar motion if a flat scan is detected |
 | `'rotating'`          | Rotating motion                | Rotation and focal length                         | Camera turned on the spot                   | Rotation and focal length                                              |
 | `'planar'`            | Planar motion                  | Similarity / Collage (Photoshop)                 | Flatbed scans, microscope images, collages  | Shift, rotation, scale                                                 |
 | `'planarSkew'`        | Planar motion with skew        | Affine                                            | Scans with unequal scale or shear           | As above, with skew                                                    |
 | `'planarPerspective'` | Planar motion with perspective | Projective (homography)                           | Walls, floors and whiteboards taken by hand | As above, with perspective                                             |
 | `'translation'`       | -                              | Translation (shift only) / Reposition (Photoshop) | Images that must not be rotated or scaled   | Shift only                                                             |
 
-With `'auto'`, the rotation model is kept if the planar solution is degenerate. If you choose `'planarPerspective'` or `'planarSkew'` and the result is degenerate, the next simpler planar model is used and a message is printed. Flat panoramas ignore the projection and are not straightened. Their file name still starts with the chosen projection, followed by the camera motion, e.g. `spherical_planarSkew_1_1_<set name>.jpg`.
+With `'auto'`, a flat scan is aligned with all four planar motions. The Bayesian information criterion (BIC) chooses between them: more parameters must improve the fit clearly, otherwise the simpler motion is used. The scores are printed. The rotation model is kept if the planar solution is degenerate. If you choose `'planarPerspective'` or `'planarSkew'` and the result is degenerate, the next simpler planar model is used and a message is printed. Flat panoramas ignore the projection and are not straightened. Their file name still starts with the chosen projection, followed by the camera motion, e.g. `spherical_planarSkew_1_1_<set name>.jpg`.
 
 `input.panoramaProjection` sets the projection of a rotating camera. For a flat perspective view, use `input.cameraMotion = 'rotating'` with `input.panoramaProjection = "planar"`. `"auto"` (default) chooses from the angles that the images cover: planar if everything lies within 45 degrees of the center in each direction, cylindrical if the panorama is wider, and spherical if it also reaches more than 45 degrees above or below the horizon. Flat scenes are saved as planar.
 
@@ -307,7 +307,7 @@ The bundle adjustment (`bundleAdjustmentRKfFast`) is based on Section 4 of [Brow
 | Reference image                 | Not described as fixed                     | Rotation is fixed, only the focal length is optimized                                                                  |
 | Matches used                    | All consistent matches                     | Limited per image pair by `input.MaxMatches` (`Inf` uses all)                                                      |
 | Accepted steps                  | The error must decrease                    | In addition, no focal length may change by more than a factor of 2, and no more points may fall behind a camera        |
-| Camera moving over a flat scene | Not covered                                | Detected automatically, switches to a planar homography model (`input.cameraMotion = 'auto'`), or chosen by the user |
+| Camera moving over a flat scene | Not covered                                | Detected automatically, switches to the planar model with the best BIC (`input.cameraMotion = 'auto'`), or chosen by the user |
 
 The `'PaperExact'` option of `bundleAdjustmentRKfFast` (`false` by default) uses the paper's choices for the first four differences. It is meant for comparison only, because it can fail on wide and 360-degree panoramas.
 
@@ -344,6 +344,8 @@ Below are some samples from the datasets. There are 150+ `panorama` or `image st
 
 ## Version history
 
+* Unreleased changes:
+  * `input.cameraMotion = 'auto'` chooses the planar motion of a flat scan with the Bayesian information criterion (BIC): `'translation'`, `'planar'`, `'planarSkew'` or `'planarPerspective'`. Before, it always used `'planarPerspective'`, which made images drift in size on scans without perspective, such as microscope strips. File names contain the chosen motion.
 * [AutoPanoStitch release 3.3.0](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch-MATLAB/releases/tag/3.3.0):
   * `input.cameraMotion` replaces `input.AutoPlanar` and adds planar models with fewer parameters: `'planar'`, `'planarSkew'` and `'translation'`. Use `'auto'` for `input.AutoPlanar = true` (the results are the same) and `'rotating'` for `false`.
   * `input.transformationType` is removed. Image pairs are always matched with a projective transform, as with the previous default. Choose the model of a flat scene with `input.cameraMotion`.

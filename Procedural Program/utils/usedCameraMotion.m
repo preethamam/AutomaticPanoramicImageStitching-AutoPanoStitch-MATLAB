@@ -1,8 +1,8 @@
-function motion = usedCameraMotion(cameraMotion, isFlat)
+function motion = usedCameraMotion(cameraMotion, cameras)
     %USEDCAMERAMOTION Camera motion of a panorama, with 'auto' resolved.
     %
     % Syntax
-    %   motion = usedCameraMotion(cameraMotion, isFlat)
+    %   motion = usedCameraMotion(cameraMotion, cameras)
     %
     % Description
     %   Returns the camera motion that the user chose. For 'auto', returns the
@@ -10,8 +10,8 @@ function motion = usedCameraMotion(cameraMotion, isFlat)
     %
     % Inputs
     %   cameraMotion - input.cameraMotion.
-    %   isFlat       - true: the panorama was aligned as a flat scene
-    %                  (cameras(1).isPlanar).
+    %   cameras      - Camera struct array of the panorama. Reads isPlanar and,
+    %                  for flat scenes, flatMotion of the first camera.
     %
     % Outputs
     %   motion - 'rotating' | 'planar' | 'planarSkew' | 'planarPerspective' |
@@ -21,14 +21,14 @@ function motion = usedCameraMotion(cameraMotion, isFlat)
 
     arguments
         cameraMotion {mustBeTextScalar}
-        isFlat (1, 1) logical
+        cameras (1, :) struct {mustBeNonempty}
     end
 
     motion = char(cameraMotion);
 
     if strcmpi(motion, 'auto')
         motion = 'rotating';
-        if isFlat, motion = 'planarPerspective'; end
+        if cameras(1).isPlanar, motion = cameras(1).flatMotion; end
     end
 
 end

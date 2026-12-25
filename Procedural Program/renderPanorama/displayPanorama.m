@@ -131,7 +131,7 @@ function panoStore = displayPanorama(input, finalPanoramaTforms, ...
         % Render all projections panorama
         names = projectionNames();
         projections = requestedProjections(input.panoramaProjection, cameras(1).isPlanar);
-        motion = usedCameraMotion(input.cameraMotion, cameras(1).isPlanar);
+        motion = usedCameraMotion(input.cameraMotion, cameras);
         if strcmpi(input.cameraMotion, 'auto'), motion = sprintf('auto (%s)', motion); end
 
         drawn = struct(); % projection -> name that its picture is stored under

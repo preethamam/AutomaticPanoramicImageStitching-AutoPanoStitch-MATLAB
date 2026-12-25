@@ -102,7 +102,7 @@ function panoStore = cropNsavePanorama(input, panoStore, cameras, myImg, dataset
 
                 if ~isfield(panoStore, projection) || isempty(panoStore(ii).(projection)), continue, end
                 store = panoStore(ii).(projection);
-                motion = usedCameraMotion(input.cameraMotion, cameras{ii}(1).isPlanar);
+                motion = usedCameraMotion(input.cameraMotion, cameras{ii});
                 fileEnd = sprintf('_%s_%d_%d_%s', motion, myImg, ii, char(datasetName{myImg}));
                 writePanorama(input, store{1}, [char(projection) fileEnd]);
 

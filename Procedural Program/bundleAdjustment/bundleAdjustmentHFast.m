@@ -75,7 +75,8 @@ function [G, info] = bundleAdjustmentHFast(input, pairs, N, seed, varargin)
     %   G    : 1xN cell of refined homographies, normalized so H(3,3) = 1.
     %          G{seed} = eye(3). Images not connected to the seed keep G0,
     %          expressed relative to the seed.
-    %   info : struct with fields cost0, cost, rmse0, rmse, iters, time, order, model
+    %   info : struct with fields cost0, cost, rmse0, rmse, iters, time, order,
+    %          model, numResiduals (measured points; each has an x and a y error)
 
     arguments
         input %#ok<INUSA>
@@ -138,7 +139,7 @@ function [G, info] = bundleAdjustmentHFast(input, pairs, N, seed, varargin)
     if isempty(obs.a)
         G = squeeze(num2cell(Gst, [1 2]))';
         info = struct('cost0', 0, 'cost', 0, 'rmse0', 0, 'rmse', 0, 'iters', 0, ...
-            'time', toc(tStart), 'order', seed, 'model', opts.Model);
+            'time', toc(tStart), 'order', seed, 'model', opts.Model, 'numResiduals', 0);
         return
     end
 
@@ -203,7 +204,8 @@ function [G, info] = bundleAdjustmentHFast(input, pairs, N, seed, varargin)
     end
 
     info = struct('cost0', cost0, 'cost', cost1, 'rmse0', rmse0, 'rmse', rmse1, ...
-        'iters', totalIters, 'time', toc(tStart), 'order', order, 'model', opts.Model);
+        'iters', totalIters, 'time', toc(tStart), 'order', order, 'model', opts.Model, ...
+        'numResiduals', numel(obs.a));
 
     if opts.Verbose
         fprintf('[BA-HF] final cost %.6g, RMSE %.4f px (initial %.4f), %d LM iterations, %.2f s\n', ...

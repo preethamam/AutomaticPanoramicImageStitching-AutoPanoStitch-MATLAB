@@ -92,7 +92,7 @@ input.straighteningThetaT = 90;                         % Rotation angle thresho
 
 % Camera motion and projection
 input.cameraMotion = 'auto';                            % How the camera moved between the images:
-                                                        % 'auto'              - rotating, or planarPerspective if a flat scan is detected
+                                                        % 'auto'              - rotating, or the best of the four flat motions if a flat scan is detected
                                                         % 'rotating'          - camera turns on the spot (3 angles and focal length)
                                                         %                       (perspective: use with panoramaProjection = "planar")
                                                         % 'planar'            - also Similarity. Flat scene: shift, rotation and scale (collage)
