@@ -344,9 +344,10 @@ Below are some samples from the datasets. There are 150+ `panorama` or `image st
 
 ## Version history
 
-* Unreleased changes:
+* [AutoPanoStitch release 3.4.0](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch-MATLAB/releases/tag/3.4.0):
   * `input.cameraMotion = 'auto'` chooses the planar motion of a flat scan with the Bayesian information criterion (BIC): `'translation'`, `'planar'`, `'planarSkew'` or `'planarPerspective'`. Before, it always used `'planarPerspective'`, which made images drift in size on scans without perspective, such as microscope strips. File names contain the chosen motion.
   * `input.cameraMotion = 'auto'` detects flat scans more reliably: the limit for focal length / image size is 4 instead of 5. A narrow panorama of a rotating camera with a long lens (about 145 mm or more, full-frame equivalent) can be taken for a flat scan. Use `'rotating'` for it.
+  * `estimateTransformationRANSAC` restores the previous warning state instead of turning all MATLAB warnings on.
 * [AutoPanoStitch release 3.3.0](https://github.com/preethamam/AutomaticPanoramicImageStitching-AutoPanoStitch-MATLAB/releases/tag/3.3.0):
   * `input.cameraMotion` replaces `input.AutoPlanar` and adds planar models with fewer parameters: `'planar'`, `'planarSkew'` and `'translation'`. Use `'auto'` for `input.AutoPlanar = true` (the results are the same) and `'rotating'` for `false`.
   * `input.transformationType` is removed. Image pairs are always matched with a projective transform, as with the previous default. Choose the model of a flat scene with `input.cameraMotion`.

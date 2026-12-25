@@ -42,12 +42,12 @@ function [model, inliers, isFound] = estimateTransformationRANSAC(matchedPoints1
         input struct = struct()
     end
 
-    % Suppress warnings about matrix singularity
+    % Suppress warnings about matrix singularity, and restore the previous
+    % warning state when the function exits
+    warnState = warning;
+    cleanupObj = onCleanup(@() warning(warnState));
     warning('off', 'MATLAB:singularMatrix');
     warning('off', 'MATLAB:nearlySingularMatrix');
-
-    % Ensure warnings are restored when function exits
-    cleanupObj = onCleanup(@() warning('on', 'all'));
 
     % Early consistency check
     if size(matchedPoints1, 1) ~= size(matchedPoints2, 1)
